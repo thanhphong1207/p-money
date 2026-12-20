@@ -16,6 +16,7 @@ const KW = {
   c_giadinh: ['gui me', 'gui bo', 'bo me', 'gia dinh', 'cho me', 'cho bo', 'con'],
   c_qua: ['qua', 'sinh nhat', 'mung', 'dam cuoi', 'dam hieu', 'phong bi', 'li xi'],
   c_hoc: ['hoc', 'sach', 'khoa hoc', 'hoc phi'],
+  c_tragop: ['gop', 'tra gop', 'tien gop', 'gop xe', 'gop dien thoai'],
   c_luong: ['luong', 'nhan luong'],
   c_hh: ['hoa hong', 'hh', 'commission'],
   c_thuong: ['thuong', 'kpi', 'bonus'],
@@ -128,8 +129,10 @@ function parseOne(orig, ctx) {
   if (!r.person) for (const [k, label] of KIN_SOLO) if (findWord(n, 'gui ' + k) >= 0 || findWord(n, 'cho ' + k) >= 0) { r.person = label; break; }
   // dự định
   for (const p of D.plans) { if (!planActive(p)) continue; const k = normWords(p.name); if (k && findWord(n, k) >= 0) { r.plan = p.id; break; } }
+  // khoản trả góp đang chạy (theo tên khoản nợ)
+  if (r.type === 'exp') for (const d of D.debts) { if (!instActive(d)) continue; const k = normWords(d.person); if (k && findWord(n, k) >= 0 && (findWord(n, 'gop') >= 0 || findWord(n, 'tra gop') >= 0)) { r.debt = d.id; r.cat = 'c_tragop'; break; } }
   // danh mục
-  r.cat = guessCat(normWords(n), r.type);
+  if (!r.debt) r.cat = guessCat(normWords(n), r.type);
   if (!r.cat && r.plan) r.cat = planOf(r.plan).cat || '';
   if (!r.cat) r.cat = r.type === 'inc' ? 'c_khacthu' : 'c_khac';
   // ghi chú = phần còn lại

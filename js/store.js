@@ -10,7 +10,7 @@ const DEF_CATS = [
   ['c_muasam', 'Mua sắm', '🛍️', '#c45bd6', 'exp'], ['c_giaitri', 'Giải trí', '🎬', '#e35d8f', 'exp'],
   ['c_thethao', 'Thể thao', '🏸', '#2fa36b', 'exp'], ['c_suckhoe', 'Sức khoẻ', '💊', '#e25b5b', 'exp'],
   ['c_giadinh', 'Gia đình', '👨‍👩‍👧', '#d98a4e', 'exp'], ['c_qua', 'Quà tặng', '🎁', '#d9534f', 'exp'],
-  ['c_hoc', 'Học tập', '📚', '#5e7ce2', 'exp'], ['c_phidt', 'Phí đầu tư', '📉', '#8d7b6e', 'exp'],
+  ['c_hoc', 'Học tập', '📚', '#5e7ce2', 'exp'], ['c_tragop', 'Trả góp', '💳', '#4a7fc9', 'exp'], ['c_phidt', 'Phí đầu tư', '📉', '#8d7b6e', 'exp'],
   ['c_khac', 'Khác', '📦', '#9a8c82', 'exp'],
   ['c_luong', 'Lương', '💼', '#3d9b6a', 'inc'], ['c_hh', 'Hoa hồng', '🤝', '#2f9e8f', 'inc'],
   ['c_thuong', 'Thưởng', '🏆', '#e0a21e', 'inc'], ['c_dautu', 'Đầu tư', '📈', '#4a90d9', 'inc'],
@@ -40,6 +40,7 @@ function load() {
   for (const k in base) if (d[k] === undefined) d[k] = base[k];
   for (const k in base.settings) if (d.settings[k] === undefined) d.settings[k] = base.settings[k];
   for (const k in base.learn) if (d.learn[k] === undefined) d.learn[k] = base.learn[k];
+  for (const c of DEF_CATS) if (!d.cats.some(x => x.id === c.id)) d.cats.push({ ...c });
   return d;
 }
 function save() {
@@ -116,7 +117,19 @@ function positions(kind) {
   }
   return P;
 }
-const debtLeft = d => Math.max(0, d.amt - sum(d.pays || [], p => p.amt));
+/* ---------- nợ: trả thẳng / trả góp ---------- */
+const isInst = d => d.kind === 'borrow' && d.mode === 'inst';
+const instTx = d => D.txns.filter(t => t.debt === d.id && t.type === 'exp');
+/* số kỳ đã góp = số kỳ góp từ trước + số lần ghi góp trong app */
+const instCount = d => (d.prePaid || 0) + instTx(d).length;
+function debtLeft(d) {
+  let paid = sum(d.pays || [], p => p.amt);
+  if (isInst(d)) paid += (d.prePaid || 0) * (d.monthly || 0) + sum(instTx(d), t => t.amt);
+  return Math.max(0, d.amt - paid);
+}
+/* khoản góp còn chạy: chưa tất toán, chưa góp đủ kỳ, còn nợ */
+const instActive = d => isInst(d) && !d.settled && instCount(d) < (d.months || 0) && debtLeft(d) > 0;
+const debtDone = d => isInst(d) ? !instActive(d) : debtLeft(d) <= 0;
 
 function netWorth() {
   const w = sum(D.wallets, x => walletBal(x.id));
@@ -203,13 +216,15 @@ function curCycle() {
 const fixedKw = f => normWords(f.name).replace(/^tien /, '');
 function fixedMatch(f, t) {
   if (t.type !== 'exp') return false;
+  if (f.debt) return t.debt === f.debt;
+  if (t.debt) return false;
   if (t.fixed) return t.fixed === f.id;
   if (t.cat !== f.cat) return false;
   if (D.fixed.filter(x => x.cat === f.cat).length === 1) return true;
   const kw = fixedKw(f);
   return !!kw && normWords(t.note).includes(kw);
 }
-const isFixedTx = t => D.fixed.some(f => fixedMatch(f, t));
+const isFixedTx = t => t.type === 'exp' && (!!t.debt || D.fixed.some(f => fixedMatch(f, t)));
 function lastFixedAmt(f) {
   let best = null;
   for (const t of D.txns) if (fixedMatch(f, t) && (!best || t.date > best.date)) best = t;
@@ -223,8 +238,16 @@ function fixedStatus() {
     const est = f.mode === 'var' ? (lastFixedAmt(f) || f.amt) : f.amt;
     return { f, m, paid: sum(m, t => t.amt), done: m.length > 0, est, date: m.length ? m[m.length - 1].date : null };
   });
+  /* khoản trả góp: hiện khi còn chạy, hoặc đã góp kỳ cuối trong kỳ lương này */
+  for (const d of D.debts) {
+    if (!isInst(d)) continue;
+    const m = list.filter(t => t.debt === d.id).sort((a, b) => a.date.localeCompare(b.date));
+    if (!instActive(d) && !m.length) continue;
+    const f = { id: 'debt:' + d.id, debt: d.id, name: 'Góp ' + d.person, icon: '💳', cat: 'c_tragop', mode: 'fixed', amt: d.monthly || 0 };
+    items.push({ f, m, paid: sum(m, t => t.amt), done: m.length > 0, est: d.monthly || 0, date: m.length ? m[m.length - 1].date : null, inst: { k: instCount(d), n: d.months, left: debtLeft(d), over: !instActive(d) } });
+  }
   const due = sum(items.filter(i => !i.done), i => i.est);
-  return { cycle: c, items, due, paid: sum(items, i => i.paid), total: sum(D.fixed, f => f.amt), nDone: items.filter(i => i.done).length, allDone: items.length > 0 && items.every(i => i.done), days: daysBetween(c.start, td) };
+  return { cycle: c, items, due, paid: sum(items, i => i.paid), total: sum(items, i => i.est), nDone: items.filter(i => i.done).length, allDone: items.length > 0 && items.every(i => i.done), days: daysBetween(c.start, td) };
 }
 const fixedSpentIn = (a, b) => sum(D.txns.filter(t => t.date >= a && t.date <= b && isFixedTx(t)), t => t.amt);
 

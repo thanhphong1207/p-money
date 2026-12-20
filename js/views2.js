@@ -251,38 +251,79 @@ V.goalForm = () => {
 
 /* ---------- 🤝 SỔ VAY NỢ ---------- */
 V.debts = () => {
-  const tab = S.debtTab, list = D.debts.filter(d => d.kind === tab).sort((a, b) => (debtLeft(b) > 0) - (debtLeft(a) > 0) || (a.due || '9').localeCompare(b.due || '9'));
-  const left = sum(list, debtLeft), all = sum(list, d => d.amt);
-  let h = `<div class="seg">${[['lend', '🤝 Cho vay'], ['borrow', '📕 Đi vay']].map(([v, l]) => `<button class="${tab === v ? 'on' : ''}" data-a="debtTab" data-v="${v}">${l}</button>`).join('')}</div>`;
-  h += `<div class="grid2 mb">${kpi(tab === 'lend' ? 'Người khác còn nợ bạn' : 'Bạn còn nợ', short(left), tab === 'lend' ? 'k-inc' : 'k-exp')}${kpi('Đã trả', short(all - left), 'k-net')}</div>`;
-  h += list.length ? `<div class="card list">${list.map(d => { const l = debtLeft(d), p = pct(d.amt - l, d.amt); const n = d.due ? daysBetween(today(), d.due) : null; return `<button class="tx" data-a="go" data-v="debt" data-id="${d.id}" style="${l ? '' : 'opacity:.55'}"><div class="em" style="background:${tab === 'lend' ? '#f0e6fa' : '#fde7e3'}">👤</div><div class="t"><b>${esc(d.person)}</b><small>${dm(d.date)}${d.note ? ' · ' + esc(d.note) : ''}</small><div class="bar"><i style="width:${p}%;background:var(--inc)"></i></div></div><div style="text-align:right"><b class="${tab === 'lend' ? 'inc' : 'exp'}">${short(l)}</b>${l ? (n !== null ? `<div><span class="pill ${n < 0 ? 'r' : n <= 7 ? 'o' : 'g'}">${n < 0 ? 'quá ' + (-n) + ' ngày' : n === 0 ? 'hôm nay' : 'còn ' + n + ' ngày'}</span></div>` : '') : '<div><span class="pill">✓ xong</span></div>'}</div></button>`; }).join('')}</div>` : empty(tab === 'lend' ? '🤝' : '📕', tab === 'lend' ? 'Chưa ai nợ bạn' : 'Bạn không nợ ai');
-  h += `<button class="btn" data-a="debtNew">＋ Ghi khoản ${tab === 'lend' ? 'cho vay' : 'đi vay'}</button>`;
-  return { top: topSm('Sổ vay nợ'), html: h, tab: false };
+  const tab = S.debtTab, all = D.debts.filter(d => d.kind === tab);
+  const active = all.filter(d => !debtDone(d)), done = all.filter(debtDone);
+  const left = sum(active, debtLeft);
+  let h = `<div class="seg">${[['borrow', '📕 Mình nợ'], ['lend', '🤝 Người ta nợ mình']].map(([v, l]) => `<button class="${tab === v ? 'on' : ''}" data-a="debtTab" data-v="${v}">${l}</button>`).join('')}</div>`;
+  const inst = active.filter(isInst), once = active.filter(d => !isInst(d));
+  h += `<div class="grid2 mb">${kpi(tab === 'lend' ? 'Người ta còn nợ mình' : 'Mình còn nợ', money(left), tab === 'lend' ? 'k-inc' : 'k-exp')}${tab === 'borrow' ? kpi('Góp mỗi kỳ', money(sum(inst, d => d.monthly || 0)), 'k-net', `<span class="mut">${inst.length} khoản trả góp</span>`) : kpi('Số người', String(once.length), 'k-net')}</div>`;
+  if (inst.length) {
+    const cyc = curCycle();
+    h += `<div class="sec">💳 Trả góp</div>` + inst.map(d => {
+      const k = instCount(d), paidNow = instTx(d).some(t => t.date >= cyc.start);
+      return `<div class="card"><button class="row" style="width:100%;text-align:left" data-a="go" data-v="debt" data-id="${d.id}"><div class="row" style="gap:10px;min-width:0"><div class="em" style="background:#e4effb">💳</div><div style="min-width:0"><b>${esc(d.person)}</b><span class="tag">trả góp</span><div class="xs mut">${short(d.monthly)}/tháng · ${d.months} tháng · ${d.wallet ? 'tiền vào ' + walOf(d.wallet).name : 'không qua ví'}</div></div></div><div style="text-align:right"><b class="exp">${short(debtLeft(d))}</b><div class="xs mut">/ ${short(d.amt)}</div></div></button>
+       <div class="prog">${Array.from({ length: d.months }, (_, i) => `<i class="${i < k ? 'on' : ''}"></i>`).join('')}</div>
+       <div class="row xs" style="margin-top:5px"><span class="mut">Đã góp ${k}/${d.months} kỳ · còn ${d.months - k} kỳ</span><span class="${paidNow ? 'inc' : 'acc'} b">${paidNow ? '✓ Kỳ này đã góp' : 'Kỳ này chưa góp'}</span></div>
+       <div class="grid2" style="margin-top:10px"><button class="btn sm" style="margin:0" data-a="fixPay" data-id="debt:${d.id}">✓ Ghi góp${paidNow ? ' thêm' : ' kỳ này'}</button><button class="btn ghost sm" style="margin:0" data-a="debtSettle" data-id="${d.id}">🏁 Tất toán sớm</button></div></div>`;
+    }).join('');
+  }
+  if (once.length) h += `<div class="sec">${tab === 'borrow' ? '💸 Trả thẳng' : '👤 Đang nợ mình'}</div><div class="card list">${once.map(d => { const l = debtLeft(d), p = pct(d.amt - l, d.amt), n = d.due ? daysBetween(today(), d.due) : null; return `<button class="tx" data-a="go" data-v="debt" data-id="${d.id}"><div class="em" style="background:${tab === 'lend' ? '#f0e6fa' : '#fde7e3'}">👤</div><div class="t"><b>${esc(d.person)}</b><small>${dm(d.date)}${d.note ? ' · ' + esc(d.note) : ''}${p ? ' · đã trả ' + pct0(p) : ''}</small></div><div style="text-align:right"><b class="${tab === 'lend' ? 'inc' : 'exp'}">${short(l)}</b>${n !== null ? `<div><span class="pill ${n < 0 ? 'r' : n <= 7 ? 'o' : 'g'}">${n < 0 ? 'quá ' + (-n) + ' ngày' : n === 0 ? 'hôm nay' : 'còn ' + n + ' ngày'}</span></div>` : ''}</div></button>`; }).join('')}</div>`;
+  if (!active.length) h += empty(tab === 'lend' ? '🤝' : '📕', tab === 'lend' ? 'Không ai đang nợ bạn' : 'Bạn không nợ ai');
+  if (done.length) h += `<div class="sec">✓ Đã xong</div><div class="card list" style="opacity:.6">${done.map(d => `<button class="tx" data-a="go" data-v="debt" data-id="${d.id}"><div class="em" style="background:var(--inc-soft)">${isInst(d) ? '💳' : '👤'}</div><div class="t"><b>${esc(d.person)}</b><small>${isInst(d) ? 'Trả góp ' + d.months + ' kỳ' + (d.settled ? ' · tất toán ' + dm(d.settled) : '') : 'Trả thẳng ' + short(d.amt)}</small></div><span class="pill">✓ xong</span></button>`).join('')}</div>`;
+  h += `<button class="btn" data-a="debtNew">＋ Ghi khoản ${tab === 'lend' ? 'người ta nợ mình' : 'mình nợ'}</button>`;
+  return { top: topSm('Sổ vay nợ', { right: { a: 'debtNew', label: '＋' } }), html: h, tab: false };
 };
 V.debt = p => {
   const d = D.debts.find(x => x.id === p.id); if (!d) return V.debts();
-  const l = debtLeft(d), pp = pct(d.amt - l, d.amt);
-  let h = `<div class="card hero ${d.kind === 'lend' ? 'green' : 'red'}"><div class="xs">${d.kind === 'lend' ? '🤝 ' + esc(d.person) + ' còn nợ bạn' : '📕 Bạn còn nợ ' + esc(d.person)}</div><div class="big">${vnd(l)}</div><div class="xs">Tổng ${short(d.amt)} · đã trả ${pct0(pp)}${d.due ? ' · hạn ' + dmy(d.due) : ''}</div></div>`;
-  h += `<div class="card list"><div class="tx"><div class="em" style="background:var(--accent-soft)">📝</div><div class="t"><b>${d.kind === 'lend' ? 'Cho vay' : 'Đi vay'} ${money(d.amt)}</b><small>${dmy(d.date)} · ${d.wallet ? walOf(d.wallet).name : 'Không qua ví'}${d.note ? ' · ' + esc(d.note) : ''}</small></div></div>${(d.pays || []).map((x, i) => `<div class="tx"><div class="em" style="background:var(--inc-soft)">✓</div><div class="t"><b>Trả ${money(x.amt)}</b><small>${dmy(x.date)} · ${x.wallet ? walOf(x.wallet).name : 'Không qua ví'}</small></div><button class="del" data-a="payDel" data-id="${d.id}" data-i="${i}">✕</button></div>`).join('')}</div>`;
-  if (l > 0) h += `<button class="btn green" data-a="payNew" data-id="${d.id}">✓ Ghi lần trả</button>`;
+  const l = debtLeft(d), inst = isInst(d);
+  let h = `<div class="card hero ${d.kind === 'lend' ? 'green' : inst ? 'blue' : 'red'}"><div class="xs">${d.kind === 'lend' ? '🤝 ' + esc(d.person) + ' còn nợ bạn' : (inst ? '💳 Trả góp · ' : '📕 Bạn còn nợ ') + esc(d.person)}</div><div class="big">${vnd(l)}</div><div class="xs">Tổng ${short(d.amt)}${inst ? ' · góp ' + short(d.monthly) + '/tháng · ' + instCount(d) + '/' + d.months + ' kỳ' : d.due ? ' · hạn ' + dmy(d.due) : ''}${d.settled ? ' · đã tất toán' : ''}</div></div>`;
+  if (inst) {
+    const k = instCount(d);
+    h += `<div class="card"><div class="prog">${Array.from({ length: d.months }, (_, i) => `<i class="${i < k ? 'on' : ''}"></i>`).join('')}</div><div class="xs mut" style="margin-top:5px">${d.prePaid ? 'Góp từ trước ' + d.prePaid + ' kỳ · ' : ''}ghi trong app ${instTx(d).length} kỳ</div></div>`;
+    const tx = sortTx(instTx(d));
+    if (tx.length) h += `<div class="sec">Các lần góp</div><div class="card list">${tx.map(txRow).join('')}</div>`;
+    if (!debtDone(d)) h += `<button class="btn" data-a="fixPay" data-id="debt:${d.id}">✓ Ghi góp kỳ này</button><button class="btn ghost sm" data-a="debtSettle" data-id="${d.id}">🏁 Tất toán sớm</button>`;
+    else if (d.settled) h += `<button class="btn ghost sm" data-a="debtUnsettle" data-id="${d.id}">↺ Bỏ đánh dấu tất toán</button>`;
+  } else {
+    h += `<div class="card list"><div class="tx"><div class="em" style="background:var(--accent-soft)">📝</div><div class="t"><b>${d.kind === 'lend' ? 'Cho mượn' : 'Mượn'} ${money(d.amt)}</b><small>${dmy(d.date)} · ${d.wallet ? (d.kind === 'lend' ? 'tiền ra từ ' : 'tiền vào ') + walOf(d.wallet).name : 'Không qua ví'}${d.note ? ' · ' + esc(d.note) : ''}</small></div></div>${(d.pays || []).map((x, i) => `<div class="tx"><div class="em" style="background:var(--inc-soft)">✓</div><div class="t"><b>Trả ${money(x.amt)}</b><small>${dmy(x.date)} · ${x.wallet ? walOf(x.wallet).name : 'Không qua ví'}</small></div><button class="del" data-a="payDel" data-id="${d.id}" data-i="${i}">✕</button></div>`).join('')}</div>`;
+    if (l > 0) h += `<button class="btn green" data-a="payNew" data-id="${d.id}">✓ Ghi lần trả</button>`;
+  }
   h += `<button class="btn ghost sm" data-a="debtEdit" data-id="${d.id}">✎ Sửa</button><button class="btn danger sm" data-a="debtDel" data-id="${d.id}">🗑 Xoá</button>`;
   return { top: topSm(esc(d.person)), html: h, tab: false };
 };
 V.debtForm = () => {
-  const F = S.F;
-  let h = `<div class="seg">${[['lend', '🤝 Cho vay'], ['borrow', '📕 Đi vay']].map(([v, l]) => `<button class="${F.kind === v ? 'on' : ''}" data-a="fSet" data-f="kind" data-v="${v}">${l}</button>`).join('')}</div>`;
+  const F = S.F, inst = F.kind === 'borrow' && F.mode === 'inst';
+  let h = `<div class="seg">${[['borrow', '📕 Mình nợ'], ['lend', '🤝 Người ta nợ mình']].map(([v, l]) => `<button class="${F.kind === v ? 'on' : ''}" data-a="dfKind" data-v="${v}">${l}</button>`).join('')}</div>`;
+  if (F.kind === 'borrow') h += `<div class="lbl">Kiểu trả</div><div class="wbtn"><button class="${!inst ? 'on' : ''}" data-a="dfMode" data-v="once">💸 Trả thẳng<div class="xs mut" style="font-weight:500">trả 1 lần / tự trả dần</div></button><button class="${inst ? 'on' : ''}" data-a="dfMode" data-v="inst">💳 Trả góp<div class="xs mut" style="font-weight:500">góp đều mỗi tháng</div></button></div>`;
   const ps = topKeys(D.learn.persons, 8); if (F.person && !ps.includes(F.person)) ps.unshift(F.person);
-  h += `<div class="lbl">👤 ${F.kind === 'lend' ? 'Ai mượn' : 'Mượn của ai'}</div><div class="chips">${ps.map(n => `<button class="chip ${F.person === n ? 'on' : ''}" data-a="fSet" data-f="person" data-v="${esc(n)}">${esc(n)}</button>`).join('')}<button class="chip ghost" data-a="fEdit" data-f="personEdit">＋ Người khác</button></div>`;
-  if (F.personEdit || !ps.length) h += `<input class="txtin" style="margin-top:8px" placeholder="VD: anh A" value="${esc(F.person)}" data-in="fText" data-f="person" maxlength="30">`;
-  h += `<div class="lbl">💰 Số tiền</div>` + amtWidget('amt', F.kind === 'lend' ? 'i' : 'e');
-  h += `<div class="lbl">💳 Tiền đi qua ví nào</div><div class="wbtn three">${D.wallets.map(w => `<button class="${F.wallet === w.id ? 'on' : ''}" data-a="fSet" data-f="wallet" data-v="${w.id}">${w.icon} ${w.name}</button>`).join('')}<button class="${!F.wallet ? 'on' : ''}" data-a="fSet" data-f="wallet" data-v="">Không<div class="xs mut" style="font-weight:500">(nợ cũ)</div></button></div>`;
-  h += `<div class="lbl">📅 Ngày</div>${dateChips('date')}`;
-  const t = today();
-  h += `<div class="lbl">⏰ Hạn trả</div><div class="chips">${[['', 'Không hạn'], [addDays(t, 7), '1 tuần'], [addDays(t, 30), '1 tháng'], [addDays(t, 90), '3 tháng']].map(([v, l]) => `<button class="chip ${F.due === v ? 'on' : ''}" data-a="fSet" data-f="due" data-v="${v}">${l}</button>`).join('')}<label class="chip" style="position:relative">📅 ${F.due ? dmy(F.due) : 'Chọn'}<input type="date" value="${F.due || ''}" data-chg="fDate" data-f="due" style="position:absolute;inset:0;opacity:0"></label></div>`;
+  h += `<div class="lbl">👤 ${F.kind === 'lend' ? 'Ai nợ mình' : inst ? 'Nợ ai / mua gì' : 'Nợ ai'}</div><div class="chips">${ps.map(n => `<button class="chip ${F.person === n ? 'on' : ''}" data-a="fSet" data-f="person" data-v="${esc(n)}">${esc(n)}</button>`).join('')}<button class="chip ghost" data-a="fEdit" data-f="personEdit">＋ Khác</button></div>`;
+  if (F.personEdit || !ps.length) h += `<input class="txtin" style="margin-top:8px" placeholder="${inst ? 'VD: iPhone 16, Home Credit' : 'VD: anh A'}" value="${esc(F.person)}" data-in="fText" data-f="person" maxlength="30">`;
+  if (inst) {
+    h += `<div class="card" style="margin-top:12px"><div class="fld"><span>💰 Tổng nợ</span><input inputmode="numeric" value="${fmtInputNum(F.amt)}" data-num data-in="fNum" data-f="amt" placeholder="0"></div><div class="fld"><span>📅 Góp mỗi tháng</span><input inputmode="numeric" value="${fmtInputNum(F.monthly)}" data-num data-in="fNum" data-f="monthly" placeholder="0"></div></div>`;
+    const std = [3, 6, 9, 12].includes(F.months);
+    h += `<div class="lbl">Góp trong bao nhiêu tháng</div><div class="chips">${[3, 6, 9, 12].map(m => `<button class="chip ${F.months === m && !F.monthsEdit ? 'on' : ''}" data-a="dfMonths" data-v="${m}">${m} tháng</button>`).join('')}<button class="chip ${F.monthsEdit || (!std && F.months) ? 'on' : 'ghost'}" data-a="fEdit" data-f="monthsEdit">✎ Khác${!std && F.months ? ' · ' + F.months : ''}</button></div>`;
+    if (F.monthsEdit) h += `<input class="txtin c" style="margin-top:8px" inputmode="numeric" placeholder="Số tháng, VD 18" value="${F.months || ''}" data-in="dfMonthsIn">`;
+    h += `<div class="lbl">Đã góp được mấy tháng</div><div class="stepper"><button data-a="dfPre" data-k="-1">−</button><input inputmode="numeric" value="${F.prePaid || 0}" data-in="dfPreIn"><button data-a="dfPre" data-k="1">+</button></div><div id="dfprev">${dfPreview()}</div>`;
+  } else {
+    h += `<div class="lbl">💰 Số tiền</div>` + amtWidget('amt', F.kind === 'lend' ? 'i' : 'e');
+  }
+  const q = F.kind === 'lend' ? 'Tiền có đi ra từ ví không?' : 'Có nhận tiền vào ví không?';
+  const yes = F.kind === 'lend' ? ['✅ Có, tôi đưa tiền', 'từ tiền mặt / CK'] : ['✅ Có, tôi nhận tiền', 'vay tiền mặt / CK'];
+  const no = F.kind === 'lend' ? ['🚫 Không', 'nợ cũ, không đụng ví'] : ['🚫 Không nhận tiền', 'mua trả góp, nợ cũ'];
+  h += `<div class="lbl">${q}</div><div class="wbtn"><button class="${F.recv ? 'on' : ''}" data-a="dfRecv" data-v="1">${yes[0]}<div class="xs mut" style="font-weight:500">${yes[1]}</div></button><button class="${!F.recv ? 'on' : ''}" data-a="dfRecv" data-v="">${no[0]}<div class="xs mut" style="font-weight:500">${no[1]}</div></button></div>`;
+  if (F.recv) h += `<div class="wbtn" style="margin-top:8px">${D.wallets.map(w => `<button class="${F.wallet === w.id ? 'on' : ''}" data-a="fSet" data-f="wallet" data-v="${w.id}">${w.icon} ${w.name}</button>`).join('')}</div>`;
+  h += `<div class="lbl">📅 Ngày ${inst ? 'bắt đầu' : ''}</div>${dateChips('date')}`;
+  if (!inst) { const t = today(); h += `<div class="lbl">⏰ Hạn trả</div><div class="chips">${[['', 'Không hạn'], [addDays(t, 7), '1 tuần'], [addDays(t, 30), '1 tháng'], [addDays(t, 90), '3 tháng']].map(([v, l]) => `<button class="chip ${F.due === v ? 'on' : ''}" data-a="fSet" data-f="due" data-v="${v}">${l}</button>`).join('')}<label class="chip" style="position:relative">📅 ${F.due ? dmy(F.due) : 'Chọn'}<input type="date" value="${F.due || ''}" data-chg="fDate" data-f="due" style="position:absolute;inset:0;opacity:0"></label></div>`; }
   h += `<div class="lbl">📝 Ghi chú</div><input class="txtin" value="${esc(F.note)}" data-in="fText" data-f="note" maxlength="60" placeholder="Không bắt buộc">`;
-  h += `<button class="btn" data-a="debtSave">Lưu</button>`;
+  h += `<button class="btn" data-a="debtSave">Lưu${inst ? ' khoản trả góp' : ''}</button>`;
   return { top: topSm(F.id ? 'Sửa khoản nợ' : 'Ghi khoản nợ', { left: 'Huỷ', right: { a: 'debtSave', label: 'Lưu' } }), html: h, tab: false };
 };
+function dfPreview() {
+  const F = S.F, n = F.months || 0, k = Math.min(F.prePaid || 0, n), left = Math.max(0, (F.amt || 0) - k * (F.monthly || 0));
+  if (!n) return '';
+  return `<div class="prog">${Array.from({ length: n }, (_, i) => `<i class="${i < k ? 'on' : ''}"></i>`).join('')}</div><div class="xs mut" style="margin-top:4px">Còn ${n - k} lần góp · còn nợ ${vnd(left)}</div>
+   <div class="tiles" style="margin-top:12px">${tile({ icon: '🧾', label: 'Chi phí cố định', val: '+' + short(F.monthly || 0), sub: 'mỗi kỳ, ' + (n - k) + ' kỳ nữa', tone: 'blue' })}${tile({ icon: '💵', label: 'Tiền hiện có', val: F.recv ? '+' + short(F.amt || 0) : 'giữ nguyên', sub: F.recv ? 'nhận tiền vay' : 'chỉ trừ khi ghi góp', tone: 'orange' })}${tile({ icon: '📕', label: 'Mình nợ', val: '+' + short(left), sub: 'phần còn lại', tone: 'red' })}</div>`;
+}
 
 /* ---------- 🗂 DANH MỤC ---------- */
 V.cats = () => {
@@ -326,7 +367,7 @@ function fixedCycles(n) {
 }
 V.fixed = () => {
   const fs = fixedStatus();
-  if (!D.fixed.length) {
+  if (!fs.items.length) {
     let h = `<div class="center" style="margin:10px 0 6px"><div style="font-size:44px">🧾</div><div class="mid">Chi phí cố định</div><div class="mut sm" style="margin-top:4px">Các khoản phải trả mỗi kỳ lương: nhà, điện, nước, wifi…<br>App theo dõi đã trả hay chưa, và cho bạn biết tổng tài sản sẽ còn bao nhiêu.</div></div>`;
     h += `<div class="sec">Chọn nhanh để thêm</div><div class="chips">${FIX_PRESET.map((p, i) => `<button class="chip" data-a="fixNew" data-p="${i}">${p[1]} ${p[0]}</button>`).join('')}<button class="chip ghost" data-a="fixNew">＋ Khoản khác</button></div>`;
     h += `<div class="card hint" style="margin-top:14px;font-size:13px"><div>⛽ Xăng xe <b>không</b> nằm ở đây, đặt hạn mức trong <b>Ngân sách</b>.</div></div>`;
@@ -335,12 +376,12 @@ V.fixed = () => {
   const per = sum(fs.items, i => i.est);
   const pm = addMonths(curYM(), -1), [pa, pb] = monthRange(pm), pe = sums(txIn(pa, pb)).exp;
   const share = pe ? pct(fixedSpentIn(pa, pb), pe) : 0;
-  let h = `<div class="card hero"><div class="xs">🧾 Mỗi kỳ khoảng</div><div class="big">${vnd(per)}</div><div class="xs">${D.fixed.length} khoản${share ? ' · chiếm ' + pct0(share) + ' tổng chi ' + mShort(pm) : ''}</div></div>`;
+  let h = `<div class="card hero"><div class="xs">🧾 Mỗi kỳ khoảng</div><div class="big">${vnd(per)}</div><div class="xs">${fs.items.length} khoản${share ? ' · chiếm ' + pct0(share) + ' tổng chi ' + mShort(pm) : ''}</div></div>`;
   h += `<div class="grid3 mb">${kpi('Đã trả kỳ này', short(fs.paid), 'k-inc')}${kpi('Còn phải trả', short(fs.due), fs.due ? 'k-exp' : 'k-inc')}${kpi(fs.cycle.bySalary ? 'Kỳ lương' : 'Kỳ', fs.cycle.bySalary ? dm(fs.cycle.start) : mShort(curYM()), 'k-net')}</div>`;
   if (!fs.cycle.bySalary) h += `<div class="alert o"><span class="ai">💼</span><span><b>Chưa có khoản thu "Lương"</b>Tạm tính theo tháng. Khi bạn ghi lương, app sẽ tính theo kỳ lương.</span></div>`;
   h += `<div class="sec">${fs.cycle.bySalary ? 'Kỳ lương ' + dm(fs.cycle.start) : mLabel(curYM())}${fs.allDone && fs.cycle.bySalary ? ' <span class="pill g">⏳ chờ lương</span>' : ''}</div><div class="card list">${fs.items.map(i => {
-    const sub = i.done ? 'Đã trả ' + dm(i.date) + ' · ' + walOf(i.m[i.m.length - 1].wallet).name : (i.f.mode === 'var' ? 'Dao động · lần trước ' + short(i.est) : 'Cố định ' + short(i.f.amt));
-    return `<div class="tx"><button class="row" style="flex:1;justify-content:flex-start;gap:11px;min-width:0" data-a="fixEdit" data-id="${i.f.id}"><div class="em" style="background:${hexA(catOf(i.f.cat).color, .16)}">${i.f.icon}</div><div class="t" style="text-align:left"><b>${esc(i.f.name)}</b><small>${sub}</small></div></button>${i.done ? `<span class="amt-i">✓ ${short(i.paid)}</span>` : `<button class="chip on" data-a="fixPay" data-id="${i.f.id}">Ghi trả</button>`}</div>`;
+    const sub = i.inst ? 'Trả góp · kỳ ' + i.inst.k + '/' + i.inst.n + ' · còn nợ ' + short(i.inst.left) + (i.done ? ' · đã góp ' + dm(i.date) : '') : i.done ? 'Đã trả ' + dm(i.date) + ' · ' + walOf(i.m[i.m.length - 1].wallet).name : (i.f.mode === 'var' ? 'Dao động · lần trước ' + short(i.est) : 'Cố định ' + short(i.f.amt));
+    return `<div class="tx"><button class="row" style="flex:1;justify-content:flex-start;gap:11px;min-width:0" data-a="${i.inst ? 'go' : 'fixEdit'}" data-v="debt" data-id="${i.inst ? i.f.debt : i.f.id}"><div class="em" style="background:${hexA(catOf(i.f.cat).color, .16)}">${i.f.icon}</div><div class="t" style="text-align:left"><b>${esc(i.f.name)}</b><small>${sub}</small></div></button>${i.done ? `<span class="amt-i">✓ ${short(i.paid)}</span>` : `<button class="chip on" data-a="fixPay" data-id="${i.f.id}">Ghi trả</button>`}</div>`;
   }).join('')}</div>`;
   const cy = fixedCycles(6).map((c, i, arr) => ({ label: c.label, v: fixedSpentIn(c.a, c.b), on: i === arr.length - 1 }));
   if (cy.some(x => x.v)) h += `<div class="card"><div class="row sm"><b>📅 Chi cố định ${cy.length} kỳ gần nhất</b><span class="xs mut">TB ${short(sum(cy, x => x.v) / cy.length)}</span></div>${bars1(cy)}</div>`;

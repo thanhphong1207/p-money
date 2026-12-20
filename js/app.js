@@ -61,6 +61,7 @@ function openTx(id) {
 function addTxRecord(r) {
   const t = { id: uid(), ts: Date.now(), type: r.type, amt: r.amt, cat: r.type === 'tr' ? '' : r.cat, wallet: r.wallet, to: r.type === 'tr' ? r.to : '', date: r.date, note: (r.note || '').trim(), plan: r.type === 'exp' ? (r.plan || '') : '', person: r.type === 'tr' ? '' : (r.person || '').trim() };
   if (r.fixed) t.fixed = r.fixed;
+  if (r.debt) t.debt = r.debt;
   D.txns.push(t); learnTx(t); D.settings.lastWallet = t.wallet;
   return t;
 }
@@ -225,16 +226,28 @@ const A = {
   goalDel: () => { if (!confirm('Xoá mục tiêu này?')) return; D.goals = D.goals.filter(g => g.id !== S.F.id); back(); commit('🗑 Đã xoá'); },
   /* vay nợ */
   debtTab: d => { S.debtTab = d.v; render(); },
-  debtNew: () => { S.F = { kind: S.debtTab, person: '', amt: 0, wallet: 'cash', date: today(), due: '', note: '' }; go('debtForm'); },
-  debtEdit: d => { const x = D.debts.find(y => y.id === d.id); S.F = { ...x }; go('debtForm'); },
+  debtNew: () => { S.F = { kind: S.debtTab, mode: 'once', person: '', amt: 0, monthly: 0, months: 6, prePaid: 0, recv: true, wallet: 'cash', date: today(), due: '', note: '' }; go('debtForm'); },
+  debtEdit: d => { const x = D.debts.find(y => y.id === d.id); S.F = { mode: 'once', monthly: 0, months: 6, prePaid: 0, ...x, recv: !!x.wallet, wallet: x.wallet || 'cash' }; go('debtForm'); },
+  dfKind: d => { S.F.kind = d.v; if (d.v === 'lend') S.F.mode = 'once'; render(true); },
+  dfMode: d => { S.F.mode = d.v; S.F.recv = d.v !== 'inst'; render(true); },
+  dfMonths: d => { S.F.months = +d.v; S.F.monthsEdit = false; render(true); },
+  dfPre: d => { S.F.prePaid = clamp((S.F.prePaid || 0) + (+d.k), 0, S.F.months || 0); render(true); },
+  dfRecv: d => { S.F.recv = !!d.v; render(true); },
   debtSave: () => {
-    const F = S.F; if (!F.person.trim() || !F.amt) return toast('Nhập người và số tiền');
+    const F = S.F, inst = F.kind === 'borrow' && F.mode === 'inst';
+    if (!(F.person || '').trim()) return toast(inst ? 'Nhập nợ ai / mua gì' : 'Nhập người');
+    if (!F.amt) return toast('Nhập ' + (inst ? 'tổng nợ' : 'số tiền'));
+    if (inst && !F.monthly) return toast('Nhập số tiền góp mỗi tháng');
+    if (inst && !F.months) return toast('Chọn số tháng góp');
     const old = D.debts.find(x => x.id === F.id);
-    const rec = { id: F.id || uid(), kind: F.kind, person: F.person.trim(), amt: F.amt, wallet: F.wallet, date: F.date, due: F.due || '', note: (F.note || '').trim(), pays: old ? old.pays : [], init: old ? old.init : false };
+    const rec = { id: F.id || uid(), kind: F.kind, mode: inst ? 'inst' : 'once', person: F.person.trim(), amt: F.amt, wallet: F.recv ? F.wallet : '', date: F.date, due: inst ? '' : (F.due || ''), note: (F.note || '').trim(), pays: old ? old.pays : [], init: old ? old.init : false };
+    if (inst) Object.assign(rec, { monthly: F.monthly, months: F.months, prePaid: clamp(F.prePaid || 0, 0, F.months), settled: old ? old.settled || '' : '' });
     if (old) Object.assign(old, rec); else D.debts.push(rec);
     D.learn.persons[rec.person] = (D.learn.persons[rec.person] || 0) + 1;
-    S.debtTab = rec.kind; back(); commit('✓ Đã lưu');
+    S.debtTab = rec.kind; back(); commit(inst ? '💳 Đã lưu · ' + short(rec.monthly) + '/kỳ vào chi phí cố định' : '✓ Đã lưu');
   },
+  debtSettle: d => { const x = D.debts.find(y => y.id === d.id); if (!confirm(`Đánh dấu "${x.person}" đã tất toán?\nKhoản góp sẽ biến khỏi chi phí cố định. Tiền trong ví không bị trừ — nếu bạn trả nốt một khoản, hãy "Ghi góp" trước.`)) return; x.settled = today(); commit('🏁 Đã tất toán ' + esc(x.person)); },
+  debtUnsettle: d => { const x = D.debts.find(y => y.id === d.id); x.settled = ''; commit('↺ Đã mở lại'); },
   debtDel: d => { if (!confirm('Xoá khoản nợ này?')) return; D.debts = D.debts.filter(x => x.id !== d.id); snapNW(); save(); back(); toast('🗑 Đã xoá'); },
   payNew: d => {
     const x = D.debts.find(y => y.id === d.id), l = debtLeft(x);
@@ -330,21 +343,35 @@ Object.assign(A, {
   },
   fixDel: () => { if (!confirm('Xoá khoản cố định này? Các giao dịch đã ghi vẫn được giữ.')) return; const id = S.F.id; D.fixed = D.fixed.filter(f => f.id !== id); D.txns.forEach(t => { if (t.fixed === id) delete t.fixed; }); back(); commit('🗑 Đã xoá'); },
   fixPay: d => {
-    const f = D.fixed.find(x => x.id === d.id); if (!f) return;
-    const est = f.mode === 'var' ? (lastFixedAmt(f) || f.amt) : f.amt;
-    S.pay = { fid: f.id, wallet: f.wallet || D.settings.lastWallet || 'bank' };
+    let f = D.fixed.find(x => x.id === d.id), debt = null;
+    if (!f && String(d.id).startsWith('debt:')) { debt = D.debts.find(x => x.id === d.id.slice(5)); if (!debt) return; f = { id: d.id, name: 'Góp ' + debt.person, icon: '💳', cat: 'c_tragop', mode: 'fixed', amt: debt.monthly }; }
+    if (!f) return;
+    const est = debt ? Math.min(debt.monthly, debtLeft(debt)) : f.mode === 'var' ? (lastFixedAmt(f) || f.amt) : f.amt;
+    S.pay = { fid: f.id, debt: debt && debt.id, wallet: debt ? (debt.payWallet || 'bank') : (f.wallet || D.settings.lastWallet || 'bank') };
     openSheet(`<h3>${f.icon} Ghi trả ${esc(f.name)}</h3><input class="txtin c" id="fxAmt" inputmode="numeric" data-num value="${fmtInputNum(est)}" style="font-size:26px">
      ${f.mode === 'var' ? `<div class="chips" style="justify-content:center;margin-top:8px">${[-50000, -10000, 10000, 50000].map(v => `<button class="chip" data-a="fxAdj" data-v="${v}">${v > 0 ? '+' : '−'}${short(Math.abs(v))}</button>`).join('')}</div><div class="xs mut center" style="margin-top:6px">Lần trước ${short(est)} · sửa nếu kỳ này khác</div>` : ''}
      <div class="lbl">💳 Trả bằng</div><div class="wbtn" id="payW">${D.wallets.map(w => `<button class="${S.pay.wallet === w.id ? 'on' : ''}" data-a="payWal" data-v="${w.id}">${w.icon} ${w.name}</button>`).join('')}</div>
-     <button class="btn" data-a="fixPaySave">✓ Ghi trả hôm nay</button>`);
+     ${debt ? `<div class="xs mut center" style="margin-top:8px">Kỳ ${Math.min(instCount(debt) + 1, debt.months)}/${debt.months} · còn nợ ${short(debtLeft(debt))}</div>` : ''}
+     <button class="btn" data-a="fixPaySave">✓ ${debt ? 'Ghi góp' : 'Ghi trả'} hôm nay</button>`);
   },
   fxAdj: d => { const el = $('#fxAmt'); el.value = money(Math.max(0, numVal(el) + Number(d.v))); },
   fixPaySave: () => {
-    const f = D.fixed.find(x => x.id === S.pay.fid), v = numVal($('#fxAmt')); if (!v) return toast('Nhập số tiền');
-    const t = addTxRecord({ type: 'exp', amt: v, cat: f.cat, wallet: S.pay.wallet, date: today(), note: f.name, fixed: f.id });
+    const v = numVal($('#fxAmt')); if (!v) return toast('Nhập số tiền');
+    let t;
+    if (S.pay.debt) {
+      const debt = D.debts.find(x => x.id === S.pay.debt);
+      t = addTxRecord({ type: 'exp', amt: v, cat: 'c_tragop', wallet: S.pay.wallet, date: today(), note: 'Góp ' + debt.person });
+      t.debt = debt.id; debt.payWallet = S.pay.wallet;
+      closeSheet();
+      const k = instCount(debt);
+      commit(`💳 Đã góp ${esc(debt.person)} ${short(v)} · kỳ ${Math.min(k, debt.months)}/${debt.months} · tiền hiện có −${short(v)}${debtDone(debt) ? ' · 🎉 đã góp xong' : ''}`, () => { D.txns = D.txns.filter(x => x.id !== t.id); commit(); });
+      return;
+    }
+    const f = D.fixed.find(x => x.id === S.pay.fid);
+    t = addTxRecord({ type: 'exp', amt: v, cat: f.cat, wallet: S.pay.wallet, date: today(), note: f.name, fixed: f.id });
     closeSheet();
     const fs = fixedStatus();
-    commit(`✓ Đã trả ${esc(f.name)} ${short(v)} · tổng tài sản −${short(v)}${fs.due ? ' · còn ' + short(fs.due) : ' · đã trả hết 🎉'}`, () => { D.txns = D.txns.filter(x => x.id !== t.id); commit(); });
+    commit(`✓ Đã trả ${esc(f.name)} ${short(v)} · tiền hiện có −${short(v)}${fs.due ? ' · còn ' + short(fs.due) : ' · đã trả hết 🎉'}`, () => { D.txns = D.txns.filter(x => x.id !== t.id); commit(); });
   },
 });
 function initPrices() {
@@ -374,11 +401,14 @@ const IN = {
   sfSymIn: el => { S.F.sym = el.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); },
   sfFee: el => { S.F[el.dataset.f] = numVal(el); S.F[el.dataset.f + 'Edit'] = true; const t = $('#sftot'); if (t) t.innerHTML = sfTotHTML(); },
   prIn: el => { S.F.p[el.dataset.id] = numVal(el); },
+  dfMonthsIn: el => { S.F.months = clamp(parseInt(el.value) || 0, 0, 120); const p = $('#dfprev'); if (p) p.innerHTML = dfPreview(); },
+  dfPreIn: el => { S.F.prePaid = clamp(parseInt(el.value) || 0, 0, S.F.months || 0); const p = $('#dfprev'); if (p) p.innerHTML = dfPreview(); },
 };
 function liveUpdate() {
   const v = cur().v;
   if (v === 'stockForm') { const a = $('#sffee'), b = $('#sftot'); if (a && b) { const f = document.activeElement; if (!a.contains(f)) a.innerHTML = sfFeeHTML(); b.innerHTML = sfTotHTML(); } }
   if (v === 'goldForm') { const g = $('#gftot'); if (g) g.innerHTML = gfTotHTML(); }
+  if (v === 'debtForm') { const p = $('#dfprev'); if (p) p.innerHTML = dfPreview(); }
 }
 const CHG = {
   fDate: el => { if (el.value) { S.F[el.dataset.f] = el.value; render(true); } },
