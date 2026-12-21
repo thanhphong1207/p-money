@@ -210,7 +210,9 @@ const A = {
   shiftPM: d => { const m = addMonths(S.pm, +d.k); if (m <= curYM()) { S.pm = m; render(true); } },
   planView: d => { S.planView = d.v; render(true); },
   /* ngân sách */
-  budQuick: d => { D.budget.total = Number(d.v); commit('✓ Ngân sách tháng ' + short(D.budget.total)); },
+  budQuick: d => { const v = Number(d.v), k = d.k || 'total'; if (k === 'total') D.budget.total = v; else if (v) D.budget.cats[k] = v; else delete D.budget.cats[k]; commit(v ? '✓ Ngân sách ' + (k === 'total' ? 'tháng' : catOf(k).name) + ' ' + short(v) : '✓ Đã bỏ ngân sách ' + catOf(k).name); },
+  budOpen: d => { S.budOpen = S.budOpen === d.k ? null : d.k; render(true); },
+  saveNow: d => { save(); toast(d.msg || '✓ Đã lưu'); if (d.back) back(); else render(true); },
   recTog: d => { const r = D.recur.find(x => x.id === d.id); r.active = !r.active; if (r.active) processRecur(); commit(r.active ? '▶ Đang chạy' : '⏸ Đã dừng'); },
   recDel: d => { if (!confirm('Xoá khoản định kỳ này? Các giao dịch đã ghi vẫn được giữ.')) return; D.recur = D.recur.filter(x => x.id !== d.id); commit('🗑 Đã xoá'); },
   /* mục tiêu */
@@ -374,6 +376,29 @@ Object.assign(A, {
     commit(`✓ Đã trả ${esc(f.name)} ${short(v)} · tiền hiện có −${short(v)}${fs.due ? ' · còn ' + short(fs.due) : ' · đã trả hết 🎉'}`, () => { D.txns = D.txns.filter(x => x.id !== t.id); commit(); });
   },
 });
+/* ⚖️ điều chỉnh số dư: ghi thu/chi "Khác" cho khớp tiền thật */
+function adjPreview() {
+  return D.wallets.map(w => { const cur = walletBal(w.id), v = S.adj[w.id], d = v - cur; return `<div class="row xs" style="padding:3px 0"><span>${w.icon} ${w.name}</span><span class="${d > 0 ? 'inc' : d < 0 ? 'exp' : 'mut'} b">${d ? (d > 0 ? 'ghi thu +' : 'ghi chi −') + money(Math.abs(d)) + ' (Khác)' : 'không đổi'}</span></div>`; }).join('');
+}
+Object.assign(A, {
+  adjOpen: () => {
+    S.adj = {}; D.wallets.forEach(w => S.adj[w.id] = Math.round(walletBal(w.id)));
+    openSheet(`<h3>⚖️ Điều chỉnh số dư</h3><div class="xs mut center" style="margin-bottom:6px">Nhập số tiền <b>thật</b> bạn đang có. Phần chênh lệch sẽ được ghi là khoản thu hoặc chi "Khác".</div>
+     ${D.wallets.map(w => `<div class="lbl">${w.icon} ${w.name} <span>· app đang ghi ${money(walletBal(w.id))}</span></div><input class="txtin c" inputmode="numeric" data-num data-in="adjIn" data-id="${w.id}" value="${fmtInputNum(S.adj[w.id])}">`).join('')}
+     <div class="card" style="margin-top:12px" id="adjres">${adjPreview()}</div><button class="btn" data-a="adjSave">✓ Lưu điều chỉnh</button>`);
+  },
+  adjSave: () => {
+    const ids = [];
+    for (const w of D.wallets) {
+      const d = Math.round((S.adj[w.id] || 0) - walletBal(w.id)); if (!d) continue;
+      const t = addTxRecord({ type: d > 0 ? 'inc' : 'exp', amt: Math.abs(d), cat: d > 0 ? 'c_khacthu' : 'c_khac', wallet: w.id, date: today(), note: 'Điều chỉnh số dư' });
+      t.adj = true; ids.push(t.id);
+    }
+    closeSheet();
+    if (!ids.length) return toast('Số dư đã khớp, không cần điều chỉnh');
+    commit('⚖️ Đã điều chỉnh số dư', () => { D.txns = D.txns.filter(t => !ids.includes(t.id)); commit(); });
+  },
+});
 function initPrices() {
   const p = {};
   for (const k of ['stocks', 'gold']) for (const x of Object.values(positions(k))) if (x.qty > 0) { const lp = lastPrice(k, x.key); p[k + ':' + x.key] = lp ? lp.price : Math.round(x.avg); }
@@ -401,6 +426,11 @@ const IN = {
   sfSymIn: el => { S.F.sym = el.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); },
   sfFee: el => { S.F[el.dataset.f] = numVal(el); S.F[el.dataset.f + 'Edit'] = true; const t = $('#sftot'); if (t) t.innerHTML = sfTotHTML(); },
   prIn: el => { S.F.p[el.dataset.id] = numVal(el); },
+  /* các ô này lưu ngay khi gõ (Safari trên iPhone không báo "change" khi app tự thêm dấu chấm) */
+  budIn: el => { const k = el.dataset.k, v = numVal(el); if (k === 'total') D.budget.total = v; else if (v) D.budget.cats[k] = v; else delete D.budget.cats[k]; save(); },
+  walIn: el => { D.wallets.find(w => w.id === el.dataset.id).init = numVal(el); save(); const c = $('#wcur-' + el.dataset.id); if (c) c.textContent = 'Tiền hiện có: ' + vnd(walletBal(el.dataset.id)); const s = $('#wsum'); if (s) s.textContent = 'Tổng: ' + vnd(sum(D.wallets, w => +w.init || 0)); },
+  pctIn: el => { const v = parseFloat(el.value.replace(',', '.')); D.settings[el.dataset.k] = isNaN(v) ? 0 : clamp(v, 0, 10); save(); },
+  adjIn: el => { S.adj[el.dataset.id] = numVal(el); const r = $('#adjres'); if (r) r.innerHTML = adjPreview(); },
   dfMonthsIn: el => { S.F.months = clamp(parseInt(el.value) || 0, 0, 120); const p = $('#dfprev'); if (p) p.innerHTML = dfPreview(); },
   dfPreIn: el => { S.F.prePaid = clamp(parseInt(el.value) || 0, 0, S.F.months || 0); const p = $('#dfprev'); if (p) p.innerHTML = dfPreview(); },
 };
@@ -412,9 +442,7 @@ function liveUpdate() {
 }
 const CHG = {
   fDate: el => { if (el.value) { S.F[el.dataset.f] = el.value; render(true); } },
-  budSet: el => { const k = el.dataset.k, v = numVal(el); if (k === 'total') D.budget.total = v; else if (v) D.budget.cats[k] = v; else delete D.budget.cats[k]; save(); toast('✓ Đã lưu ngân sách'); },
-  walInit: el => { D.wallets.find(w => w.id === el.dataset.id).init = numVal(el); snapNW(); save(); toast('✓ Đã lưu số dư'); },
-  setPct: el => { const v = parseFloat(el.value.replace(',', '.')); D.settings[el.dataset.k] = isNaN(v) ? 0 : clamp(v, 0, 10); save(); toast('✓ Đã lưu'); },
+
   importJSON: el => {
     const f = el.files[0]; if (!f) return;
     const rd = new FileReader();

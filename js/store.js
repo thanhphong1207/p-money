@@ -74,6 +74,18 @@ function walletMoves(id) {
   }
   return mv;
 }
+/* tiền (mặt + CK) tại cuối một ngày */
+function cashAt(date) { return sum(D.wallets, w => (+w.init || 0) + sum(walletMoves(w.id).filter(m => m[0] <= date), m => m[1])); }
+/* dòng tiền 1 tháng: có đầu tháng → thu − chi tiêu − mua tài sản ± vay/trả nợ → còn cuối tháng */
+function cashMonth(ym) {
+  const [a, b0] = monthRange(ym), b = ym === curYM() ? today() : b0;
+  const open = cashAt(addDays(a, -1)), close = cashAt(b);
+  const list = txIn(a, b), s = sums(list);
+  let inv = 0;
+  for (const k of ['stocks', 'gold']) for (const x of D[k].trades) if (x.wallet && x.date >= a && x.date <= b) inv -= tradeCash(x);
+  const other = close - open - s.inc + s.exp + inv;   // vay nhận tiền, trả nợ thẳng…
+  return { open, close, inc: s.inc, exp: s.exp, inv, other: Math.round(other), cur: ym === curYM() };
+}
 function walletBal(id) { const w = D.wallets.find(x => x.id === id); return (w ? +w.init || 0 : 0) + sum(walletMoves(id), m => m[1]); }
 function walletFlow(id, a, b) { let i = 0, o = 0; for (const [d, v] of walletMoves(id)) if (d >= a && d <= b) { if (v > 0) i += v; else o -= v; } return { in: i, out: o }; }
 function tradeCash(x) {
@@ -255,7 +267,7 @@ const fixedSpentIn = (a, b) => sum(D.txns.filter(t => t.date >= a && t.date <= b
 function suggestTpl(n = 4) {
   const from = addDays(today(), -90), m = {};
   for (const t of D.txns) {
-    if (t.type !== 'exp' || t.date < from || t.link) continue;
+    if (t.type !== 'exp' || t.date < from || t.link || t.adj || t.debt) continue;
     const k = t.cat + '|' + (t.note || '');
     const g = m[k] || (m[k] = { cat: t.cat, note: t.note || '', amts: {}, wallets: {}, plan: t.plan || '', person: t.person || '', c: 0 });
     g.c++; g.amts[t.amt] = (g.amts[t.amt] || 0) + 1; g.wallets[t.wallet] = (g.wallets[t.wallet] || 0) + 1;

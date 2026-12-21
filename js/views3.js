@@ -165,7 +165,7 @@ V.summary = p => {
   const saved = s.inc - s.exp, psaved = ps.inc - ps.exp;
   const fl = D.wallets.map(w => walletFlow(w.id, a, b)), cashChg = sum(fl, f => f.in - f.out);
   let h = `<div class="card hero center" style="padding:20px 14px"><div style="font-size:36px">${saved >= 0 ? '🎉' : '😅'}</div><div class="xs">Tổng kết</div><div style="font-size:25px;font-weight:800">${mLabel(ym)}</div><div class="xs" style="margin-top:5px">${saved >= 0 ? 'Bạn tiết kiệm được' : 'Bạn chi vượt thu'}</div><div class="big">${vnd(Math.abs(saved))}</div>${s.inc ? `<span class="pillw">${pct0(pct(saved, s.inc))} thu nhập${ps.inc || ps.exp ? ' · ' + (saved >= psaved ? '▲ ' : '▼ ') + short(Math.abs(saved - psaved)) + ' so ' + mShort(pym) : ''}</span>` : ''}</div>`;
-  h += `<div class="grid3 mb">${kpi('Thu', short(s.inc), 'k-inc', chg(s.inc, ps.inc, true))}${kpi('Chi', short(s.exp), 'k-exp', chg(s.exp, ps.exp))}${kpi('Tiền hiện có', shortS(cashChg), 'k-net', '<span class="mut">thay đổi trong tháng</span>')}</div>`;
+  h += `<div class="grid3 mb">${kpi('Thu', short(s.inc), 'k-inc', chg(s.inc, ps.inc, true))}${kpi('Chi', short(s.exp), 'k-exp', chg(s.exp, ps.exp))}${kpi('Chênh lệch', shortS(s.inc - s.exp), 'k-net', '<span class="mut">thu − chi tiêu</span>')}</div>` + cashFlowCard(ym) + suggestLine(ym);
   if (D.budget.total) { const bp = pct(s.exp, D.budget.total); h += `<div class="card"><div class="row sm"><b>💰 Ngân sách tháng</b><span class="pill ${bp > 100 ? 'r' : bp >= 90 ? 'o' : ''}">${pct0(bp)} · ${bp > 100 ? 'vượt' : bp >= 90 ? 'vừa đủ' : 'tốt'}</span></div><div class="bar thick"><i style="width:${clamp(bp, 0, 100)}%;background:${barColor(bp)}"></i></div><div class="row xs mut" style="margin-top:4px"><span>${short(s.exp)} / ${short(D.budget.total)}</span><span>${s.exp <= D.budget.total ? 'còn dư ' + short(D.budget.total - s.exp) : 'vượt ' + short(s.exp - D.budget.total)}</span></div></div>`; }
   const pl = D.plans.filter(x => x.budget && (x.kind === 'monthly' ? !x.archived : (x.start || '') <= b && (x.end || '9999') >= a));
   if (pl.length) h += `<div class="sec">🎯 Dự định</div>` + tiles(pl.slice(0, 6).map(x => { const sp = sum(planTx(x, ym), t => t.amt), pp = pct(sp, x.budget); return { icon: x.icon, label: esc(x.name), val: pct0(pp), cls: pp > 100 ? 'exp' : 'inc', sub: pp > 100 ? 'vượt ' + short(sp - x.budget) + ' ⚠️' : x.kind === 'monthly' ? 'trong ngân sách ✓' : 'đang chạy', tone: pp > 100 ? 'red' : x.kind === 'monthly' ? 'green' : 'orange' }; }));
@@ -189,8 +189,8 @@ V.summary = p => {
 
 /* ---------- ⚙️ CÀI ĐẶT / SAO LƯU / CÀI ĐẶT BAN ĐẦU ---------- */
 V.settings = () => {
-  let h = `<div class="sec">📈 Phí & thuế đầu tư</div><div class="card"><div class="fld"><span>Phí môi giới (%)</span><input inputmode="decimal" value="${trimNum(D.settings.fee)}" data-chg="setPct" data-k="fee"></div><div class="fld"><span>Thuế bán cổ phiếu (%)</span><input inputmode="decimal" value="${trimNum(D.settings.tax)}" data-chg="setPct" data-k="tax"></div><div class="xs mut" style="padding-top:6px">App tự tính phí/thuế theo % này khi mua bán. Vẫn sửa được từng giao dịch.</div></div>`;
-  h += `<div class="sec">Dữ liệu</div><div class="card list menu"><button class="tx" data-a="go" data-v="backup"><div class="em" style="background:var(--inc-soft)">💾</div><div class="t"><b>Sao lưu & khôi phục</b></div><span class="chev">›</span></button><button class="tx" data-a="go" data-v="walletInit"><div class="em" style="background:#e4effb">💳</div><div class="t"><b>Số dư ban đầu của ví</b></div><span class="chev">›</span></button><button class="tx" data-a="setupAgain"><div class="em" style="background:var(--accent-soft)">🧭</div><div class="t"><b>Chạy lại thiết lập ban đầu</b><small>Thêm cổ phiếu, vàng, nợ đang có</small></div><span class="chev">›</span></button><button class="tx" data-a="wipe"><div class="em" style="background:var(--exp-soft)">🗑</div><div class="t"><b class="exp">Xoá toàn bộ dữ liệu</b><small>Không khôi phục được nếu chưa sao lưu</small></div></button></div>`;
+  let h = `<div class="sec">📈 Phí & thuế đầu tư</div><div class="card"><div class="fld"><span>Phí môi giới (%)</span><input inputmode="decimal" value="${trimNum(D.settings.fee)}" data-in="pctIn" data-k="fee"></div><div class="fld"><span>Thuế bán cổ phiếu (%)</span><input inputmode="decimal" value="${trimNum(D.settings.tax)}" data-in="pctIn" data-k="tax"></div><div class="xs mut" style="padding-top:6px">App tự tính phí/thuế theo % này khi mua bán. Vẫn sửa được từng giao dịch.</div><button class="btn sm" data-a="saveNow" data-msg="✓ Đã lưu phí & thuế">💾 Lưu</button></div>`;
+  h += `<div class="sec">Dữ liệu</div><div class="card list menu"><button class="tx" data-a="go" data-v="backup"><div class="em" style="background:var(--inc-soft)">💾</div><div class="t"><b>Sao lưu & khôi phục</b></div><span class="chev">›</span></button><button class="tx" data-a="go" data-v="walletInit"><div class="em" style="background:#e4effb">💳</div><div class="t"><b>Tiền lúc bắt đầu & điều chỉnh số dư</b></div><span class="chev">›</span></button><button class="tx" data-a="setupAgain"><div class="em" style="background:var(--accent-soft)">🧭</div><div class="t"><b>Chạy lại thiết lập ban đầu</b><small>Thêm cổ phiếu, vàng, nợ đang có</small></div><span class="chev">›</span></button><button class="tx" data-a="wipe"><div class="em" style="background:var(--exp-soft)">🗑</div><div class="t"><b class="exp">Xoá toàn bộ dữ liệu</b><small>Không khôi phục được nếu chưa sao lưu</small></div></button></div>`;
   h += `<div class="center mut xs" style="margin-top:24px"><div class="logo" style="width:56px;height:56px;font-size:34px;border-radius:15px">P</div>P MONEY · phiên bản 1.0<br>Dữ liệu chỉ lưu trên thiết bị này · ${D.txns.length} giao dịch · ${Math.round((localStorage.getItem(KEY) || '').length / 1024)} KB</div>`;
   return { top: topSm('Cài đặt'), html: h, tab: false };
 };
@@ -203,9 +203,10 @@ V.backup = () => {
   return { top: topSm('Sao lưu & khôi phục'), html: h, tab: false };
 };
 V.walletInit = () => {
-  let h = `<div class="card hint" style="font-size:13px">Số dư <b>trước khi</b> bắt đầu dùng app. Số dư hiện tại = số dư ban đầu + mọi khoản thu/chi đã ghi.</div>`;
-  h += `<div class="card">${D.wallets.map(w => `<div class="fld"><span>${w.icon} ${w.name}</span><input inputmode="numeric" value="${fmtInputNum(w.init)}" data-num data-chg="walInit" data-id="${w.id}" placeholder="0"></div><div class="xs mut" style="text-align:right;padding-bottom:6px">Hiện tại: ${vnd(walletBal(w.id))}</div>`).join('')}</div>`;
-  return { top: topSm('Số dư ban đầu'), html: h, tab: false };
+  let h = `<div class="card hint" style="font-size:13px"><div>Đây là số tiền bạn <b>đang có lúc bắt đầu dùng app</b>. Tiền hiện có = số này + các khoản thu − các khoản chi.<br>Đang dùng mà thấy lệch với tiền thật? Dùng <b>⚖️ Điều chỉnh số dư</b> thay vì sửa ở đây.</div></div>`;
+  h += `<div class="card">${D.wallets.map(w => `<div class="fld"><span>${w.icon} ${w.name}</span><input inputmode="numeric" value="${fmtInputNum(w.init)}" data-num data-in="walIn" data-id="${w.id}" placeholder="0"></div><div class="xs mut" style="text-align:right;padding-bottom:6px" id="wcur-${w.id}">Tiền hiện có: ${vnd(walletBal(w.id))}</div>`).join('')}</div>`;
+  h += `<button class="btn" data-a="saveNow" data-msg="✓ Đã lưu tiền đang có" data-back="1">💾 Lưu</button><button class="btn ghost sm" data-a="adjOpen">⚖️ Điều chỉnh số dư theo tiền thật</button>`;
+  return { top: topSm('Tiền lúc bắt đầu'), html: h, tab: false };
 };
 V.install = () => {
   const st = window.navigator.standalone;
@@ -228,8 +229,9 @@ V.setup = () => {
      <div class="card hint" style="font-size:13.5px">Trả lời vài câu (khoảng 1 phút) để app biết bạn đang có bao nhiêu tiền, cổ phiếu, vàng. Bước nào chưa có thì bỏ qua.</div>
      <button class="btn" data-a="setupNext">Bắt đầu thiết lập</button><button class="btn ghost sm" data-a="setupDone">Bỏ qua, nhập sau</button>`;
   } else if (st === 1) {
-    h = steps + `<div class="center"><div style="font-size:40px">💳</div><div class="mid">Bạn đang có bao nhiêu tiền?</div><div class="mut sm">Số dư hiện tại của từng ví</div></div>`;
-    h += D.wallets.map(w => `<div class="lbl">${w.icon} ${w.name}</div><input class="txtin c" inputmode="numeric" placeholder="0" value="${fmtInputNum(w.init)}" data-num data-chg="walInit" data-id="${w.id}">`).join('');
+    h = steps + `<div class="center"><div style="font-size:40px">💳</div><div class="mid">Tiền đang có hiện tại</div><div class="mut sm">Bạn đang cầm bao nhiêu tiền mặt, trong tài khoản có bao nhiêu?<br>App lấy số này làm gốc, rồi cộng thu, trừ chi.</div></div>`;
+    h += D.wallets.map(w => `<div class="lbl">${w.icon} ${w.name}</div><input class="txtin c" inputmode="numeric" placeholder="0" value="${fmtInputNum(w.init)}" data-num data-in="walIn" data-id="${w.id}">`).join('');
+    h += `<div class="xs mut center" style="margin-top:8px" id="wsum">Tổng: ${vnd(sum(D.wallets, w => +w.init || 0))}</div>`;
     h += nav();
   } else if (st === 2) {
     const init = D.stocks.trades.filter(x => x.init);
@@ -251,7 +253,7 @@ V.setup = () => {
     h += nav(init.length ? 'Tiếp tục' : 'Không có, tiếp tục', false);
   } else {
     h = steps + `<div class="center"><div style="font-size:40px">💰</div><div class="mid">Mỗi tháng bạn muốn chi tối đa?</div><div class="mut sm">Để app tính "hôm nay còn được chi bao nhiêu"</div></div>`;
-    h += `<input class="txtin c" style="margin-top:14px" inputmode="numeric" placeholder="0" value="${fmtInputNum(D.budget.total)}" data-num data-chg="budSet" data-k="total"><div class="chips" style="margin-top:8px;justify-content:center">${[5e6, 1e7, 1.5e7, 2e7, 3e7].map(x => `<button class="chip ${D.budget.total === x ? 'on' : ''}" data-a="budQuick" data-v="${x}">${short(x)}</button>`).join('')}</div>`;
+    h += `<input class="txtin c" style="margin-top:14px" inputmode="numeric" placeholder="0" value="${fmtInputNum(D.budget.total)}" data-num data-in="budIn" data-k="total"><div class="chips" style="margin-top:8px;justify-content:center">${[5e6, 1e7, 1.5e7, 2e7].map(x => `<button class="chip ${D.budget.total === x ? 'on' : ''}" data-a="budQuick" data-k="total" data-v="${x}">${short(x)}</button>`).join('')}</div><div class="xs mut center" style="margin-top:6px">Gõ số bất kỳ, hoặc bấm số gợi ý</div>`;
     h += `<button class="btn" data-a="setupDone">🎉 Hoàn tất</button><button class="btn ghost sm" data-a="setupDone">Bỏ qua, đặt sau</button>`;
   }
   return { top: st ? topSm('Thiết lập ban đầu', { leftAct: 'setupBack', left: '‹ Lùi' }) : '', html: h, tab: false };

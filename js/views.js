@@ -39,7 +39,7 @@ function tradeRow(x, kind) {
   const det = kind === 'stocks'
     ? (x.side === 'divc' ? '' : money(x.qty) + ' cp' + (x.price ? ' × ' + money(x.price) : ''))
     : trimNum(x.qtyRaw) + ' ' + UNIT[x.unit].n + ' × ' + money(x.priceRaw);
-  const w = x.wallet ? walOf(x.wallet).name : (x.init ? 'Số dư ban đầu' : 'Không qua ví');
+  const w = x.wallet ? walOf(x.wallet).name : (x.init ? 'Đã có từ trước' : 'Không qua ví');
   const val = x.side === 'divc' ? x.amt : x.qty * x.price;
   return `<button class="tx" data-a="editTrade" data-kind="${kind}" data-id="${x.id}"><div class="em" style="background:${x.side === 'sell' ? '#fde7e3' : '#e3f4ea'}">${kind === 'stocks' ? '📈' : '🪙'}</div><div class="t"><b>${esc(lab)}</b><small>${det} · ${w} · ${dm(x.date)}</small></div><span class="amt-t">${short(val)}</span></button>`;
 }
@@ -217,7 +217,8 @@ V.stats = () => {
   const isMonth = st.per === 'month', ym = ymOf(st.ref);
   let h = `<div class="seg">${[['week', 'Tuần'], ['month', 'Tháng'], ['year', 'Năm']].map(([v, l]) => `<button class="${st.per === v ? 'on' : ''}" data-a="stPer" data-v="${v}">${l}</button>`).join('')}</div>`;
   h += `<div class="mnav"><button data-a="stShift" data-k="-1">‹</button><b>${periodLabel(st.per, st.ref)}</b><button data-a="stShift" data-k="1" ${b >= today() ? 'style="opacity:.25"' : ''}>›</button></div>`;
-  h += `<div class="grid3 mb">${kpi('Thu', short(s.inc), 'k-inc', chg(s.inc, ps.inc, true))}${kpi('Chi', short(s.exp), 'k-exp', chg(s.exp, ps.exp))}${kpi('Còn lại', short(s.net), 'k-net', s.inc ? 'tiết kiệm ' + pct0(pct(s.net, s.inc)) : '')}</div>`;
+  h += `<div class="grid3 mb">${kpi('Thu', short(s.inc), 'k-inc', chg(s.inc, ps.inc, true))}${kpi('Chi tiêu', short(s.exp), 'k-exp', chg(s.exp, ps.exp))}${kpi('Chênh lệch', short(s.net), 'k-net', s.inc ? 'tiết kiệm ' + pct0(pct(s.net, s.inc)) : '')}</div>`;
+  if (isMonth) h += cashFlowCard(ym);
   h += `<div class="card"><div class="seg ${ty}">${[['exp', 'Chi tiêu'], ['inc', 'Thu nhập']].map(([v, l]) => `<button class="${ty === v ? 'on' : ''}" data-a="stType" data-v="${v}">${l}</button>`).join('')}</div>`;
   if (rows.length) {
     h += `<div class="donutw">${donut(rows.map(([c, v]) => ({ v, color: catOf(c).color })))}<div class="c"><div><div class="xs mut">Tổng ${ty === 'exp' ? 'chi' : 'thu'}</div><div class="mid">${short(tot)}</div><div class="xs">${chg(tot, ptot, ty === 'inc')}</div></div></div></div>`;
@@ -238,7 +239,7 @@ V.stats = () => {
     const lim = D.budget.total ? D.budget.total / days : 0;
     const el = cur ? td : days;
     h += `<div class="card"><div class="row sm"><b>📆 Chi theo ngày</b><span class="xs mut">TB ${short(s.exp / el)}/ngày${lim ? ' · mức cho phép ' + short(lim) : ''}</span></div>${dailyBars(vals, days, lim, cur ? td - 1 : -1)}</div>`;
-    h += `<div class="sec">💡 Nhận xét</div>` + (tiles(insights(ym)) || empty('💡', 'Cần thêm dữ liệu để có nhận xét'));
+    h += `<div class="sec">💡 Nhận xét</div>` + suggestLine(ym) + (tiles(insights(ym)) || empty('💡', 'Cần thêm dữ liệu để có nhận xét'));
   } else if (st.per === 'year') {
     const y = st.ref.slice(0, 4), r = [];
     for (let i = 1; i <= 12; i++) { const m = y + '-' + pad(i); const x = sums(txIn(...monthRange(m))); r.push({ label: String(i), a: x.inc, b: x.exp, on: m === curYM() }); }
@@ -253,6 +254,26 @@ V.stats = () => {
   if (top.length) h += `<div class="sec">🔝 Top 5 khoản ${ty === 'exp' ? 'chi' : 'thu'} lớn</div><div class="card">${rankBars(top.map(t => ({ icon: catOf(t.cat).icon, label: t.note || catOf(t.cat).name, v: t.amt, act: `data-a="editTx" data-id="${t.id}"` })), { amtCls: ty === 'exp' ? 'exp' : 'inc', cls: ty === 'inc' ? 'o' : '' })}</div>`;
   return { top: topBig('Thống kê', '', gear), html: h };
 };
+function cashFlowCard(ym) {
+  const c = cashMonth(ym), r = (l, v, cls, sign) => `<div class="fld"><span>${l}</span><b class="${cls}">${sign}${money(Math.abs(v))}</b></div>`;
+  return `<div class="card"><div class="row sm" style="margin-bottom:4px"><b>💵 Dòng tiền ${mLabel(ym)}</b><span class="xs mut">chỉ tính tiền mặt + CK</span></div>
+   ${r('Có đầu tháng', c.open, '', '')}${r('＋ Thu', c.inc, 'inc', '+')}${r('－ Chi tiêu', c.exp, 'exp', '−')}${c.inv ? r(c.inv > 0 ? '－ Mua tài sản (vàng, CK)' : '＋ Bán tài sản (vàng, CK)', c.inv, c.inv > 0 ? 'exp' : 'inc', c.inv > 0 ? '−' : '+') : ''}${c.other ? r(c.other > 0 ? '＋ Vay / được trả nợ' : '－ Trả nợ / cho vay', c.other, c.other > 0 ? 'inc' : 'exp', c.other > 0 ? '+' : '−') : ''}
+   <div class="fld" style="border-top:2px solid var(--line)"><span><b style="color:var(--text)">= ${c.cur ? 'Hiện có' : 'Còn cuối tháng'}</b></span><b class="mid">${money(c.close)}</b></div>
+   <div class="xs ${c.inc - c.exp >= 0 ? 'inc' : 'exp'} b" style="text-align:right">${c.inc - c.exp >= 0 ? 'Dư' : 'Âm'} ${money(Math.abs(c.inc - c.exp))} (thu − chi tiêu)</div></div>`;
+}
+/* một dòng đề xuất so với tháng trước */
+function suggestLine(ym) {
+  const pm = addMonths(ym, -1), [a, b] = monthRange(ym), [pa, pb] = monthRange(pm);
+  const bc = byCat(txIn(a, b)), pbc = byCat(txIn(pa, pb));
+  if (!Object.keys(pbc).length) return '';
+  const up = Object.keys(bc).filter(c => pbc[c] && bc[c] - pbc[c] >= 50000 && (bc[c] - pbc[c]) / pbc[c] >= .1).sort((x, y) => (bc[y] - pbc[y]) - (bc[x] - pbc[x])).slice(0, 3);
+  const se = sum(Object.values(bc)), pe = sum(Object.values(pbc));
+  let t;
+  if (up.length) t = `📌 So với ${mShort(pm)}: ${up.map(c => `<b>${esc(catOf(c).name)}</b> tăng ${pct0((bc[c] - pbc[c]) / pbc[c] * 100)} (+${short(bc[c] - pbc[c])})`).join(', ')}. Thử giảm bớt các khoản này nhé.`;
+  else if (pe && se < pe) t = `👏 Chi tiêu giảm ${pct0((pe - se) / pe * 100)} so với ${mShort(pm)}. Giữ phong độ nhé!`;
+  else return '';
+  return `<div class="alert o txt" style="display:block;line-height:1.5">${t}</div>`;
+}
 function insights(ym) {
   const [a, b] = monthRange(ym), [pa, pb] = monthRange(addMonths(ym, -1));
   const list = txIn(a, b), prev = txIn(pa, pb);
@@ -301,7 +322,7 @@ V.assets = () => {
   const lend = D.debts.filter(d => d.kind === 'lend' && debtLeft(d) > 0);
   h += `<div class="grid2 mb"><button class="kpi k-exp" style="text-align:left" data-a="goDebts" data-v="borrow"><div class="k">📕 Mình nợ</div><b>${money(nw.pay)}</b><div class="d mut">${bor.length ? 'trả thẳng ' + short(once) + ' · góp ' + short(inst) : 'không nợ'}</div></button><button class="kpi k-inc" style="text-align:left" data-a="goDebts" data-v="lend"><div class="k">🤝 Người ta nợ mình</div><b>${money(nw.recv)}</b><div class="d mut">${lend.length} người</div></button></div>`;
   h += `<div class="tiles">${tile({ icon: '🏷', label: 'Cập nhật giá', val: 'CK · Vàng', tone: 'orange', act: 'data-a="go" data-v="prices"' })}${tile({ icon: '🐷', label: 'Mục tiêu', val: String(D.goals.length), tone: 'green', act: 'data-a="go" data-v="goals"' })}${tile({ icon: '🤝', label: 'Sổ vay nợ', val: D.debts.filter(d => !debtDone(d)).length + ' khoản', tone: 'purple', act: 'data-a="go" data-v="debts"' })}</div>`;
-  h += `<button class="btn ghost sm" data-a="wTransfer">⇄ Chuyển tiền giữa 2 ví</button>`;
+  h += `<div class="grid2"><button class="btn ghost sm" data-a="wTransfer">⇄ Chuyển ví</button><button class="btn ghost sm" data-a="adjOpen">⚖️ Điều chỉnh số dư</button></div>`;
   return { top: topBig('Tài sản', '', gear), html: h };
 };
 
@@ -320,7 +341,7 @@ V.more = () => {
   </div><div class="sec">Thiết lập</div><div class="card list menu">
    ${it('⚡', '#ffe9d8', 'Nút 1 chạm & mẫu nhanh', D.tpl.length + ' mẫu', 'data-a="go" data-v="tpls"')}
    ${it('🗂', '#f3e8dc', 'Danh mục', catsOf('exp').length + ' chi · ' + catsOf('inc').length + ' thu', 'data-a="go" data-v="cats"')}
-   ${it('💳', '#e4effb', 'Số dư ban đầu của ví', 'Tiền mặt · Chuyển khoản', 'data-a="go" data-v="walletInit"')}
+   ${it('💳', '#e4effb', 'Tiền lúc bắt đầu & điều chỉnh', 'Khớp tiền trong app với tiền thật', 'data-a="go" data-v="walletInit"')}
    ${it('📈', '#e3f4ea', 'Phí & thuế đầu tư', 'Phí ' + trimNum(D.settings.fee) + '% · Thuế bán ' + trimNum(D.settings.tax) + '%', 'data-a="go" data-v="settings"')}
   </div><div class="sec">Dữ liệu</div><div class="card list menu">
    ${it('💾', '#e3f4ea', 'Sao lưu & khôi phục', lb ? 'Lần cuối ' + dmy(lb) : 'Chưa sao lưu', 'data-a="go" data-v="backup"')}

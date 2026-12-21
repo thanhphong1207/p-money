@@ -267,6 +267,7 @@ svg text{font-family:inherit}
 .alert.r{background:var(--exp-soft);border:1px solid #f6c3bb}
 .alert.g{background:var(--inc-soft);border:1px solid #bfe3cd}
 .alert b{display:block}
+.alert.txt b{display:inline}
 .menu .tx{padding:11px 0}
 .emojis{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
 .emojis button{font-size:22px;padding:5px 0;border-radius:9px;text-align:center}
