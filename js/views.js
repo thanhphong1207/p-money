@@ -26,7 +26,7 @@ function amtPill(t) {
 }
 function txRow(t) {
   if (t.type === 'tr') {
-    return `<button class="tx" data-a="editTx" data-id="${t.id}"><div class="em" style="background:#e4effb">⇄</div><div class="t"><b>Chuyển ví</b><small>${walOf(t.wallet).name} → ${walOf(t.to).name}${t.note ? ' · ' + esc(t.note) : ''}</small></div>${amtPill(t)}</button>`;
+    return `<button class="tx" data-a="editTx" data-id="${t.id}"><div class="em" style="background:#e6f1f9">⇄</div><div class="t"><b>Chuyển ví</b><small>${walOf(t.wallet).name} → ${walOf(t.to).name}${t.note ? ' · ' + esc(t.note) : ''}</small></div>${amtPill(t)}</button>`;
   }
   const c = catOf(t.cat), p = t.plan && planOf(t.plan);
   const bits = [t.note && esc(t.note), t.person && '👤 ' + esc(t.person), walOf(t.wallet).name, p && p.icon + ' ' + esc(p.name), t.rid && '🔁', t.type === 'exp' && isFixedTx(t) && (t.debt ? '💳' : '🧾')].filter(Boolean).join(' · ');
@@ -41,7 +41,7 @@ function tradeRow(x, kind) {
     : trimNum(x.qtyRaw) + ' ' + UNIT[x.unit].n + ' × ' + money(x.priceRaw);
   const w = x.wallet ? walOf(x.wallet).name : (x.init ? 'Đã có từ trước' : 'Không qua ví');
   const val = x.side === 'divc' ? x.amt : x.qty * x.price;
-  return `<button class="tx" data-a="editTrade" data-kind="${kind}" data-id="${x.id}"><div class="em" style="background:${x.side === 'sell' ? '#fde7e3' : '#e3f4ea'}">${kind === 'stocks' ? '📈' : '🪙'}</div><div class="t"><b>${esc(lab)}</b><small>${det} · ${w} · ${dm(x.date)}</small></div><span class="amt-t">${short(val)}</span></button>`;
+  return `<button class="tx" data-a="editTrade" data-kind="${kind}" data-id="${x.id}"><div class="em" style="background:${x.side === 'sell' ? '#fcebeb' : '#e1f3e8'}">${kind === 'stocks' ? '📈' : '🪙'}</div><div class="t"><b>${esc(lab)}</b><small>${det} · ${w} · ${dm(x.date)}</small></div><span class="amt-t">${short(val)}</span></button>`;
 }
 const monthNav = (ym, act) => `<div class="mnav"><button data-a="${act}" data-k="-1">‹</button><b>${mLabel(ym)}</b><button data-a="${act}" data-k="1" ${ym >= curYM() ? 'style="opacity:.25"' : ''}>›</button></div>`;
 const tile = (t) => `<${t.act ? 'button' : 'div'} class="tile t-${t.tone || 'orange'}" ${t.act || ''}><div class="ie">${t.icon}</div><div class="il">${t.label}</div><div class="iv ${t.cls || ''}">${t.val}</div>${t.sub ? `<div class="is">${t.sub}</div>` : ''}</${t.act ? 'button' : 'div'}>`;
@@ -102,7 +102,7 @@ V.home = () => {
   // dự định tháng này
   const mp = D.plans.filter(p => planActive(p)).slice(0, 3);
   if (mp.length) {
-    h += `<div class="sec">🎯 Dự định <button data-a="go" data-v="plans">Xem tất cả</button></div><div class="tiles">${mp.map(p => { const sp = sum(planTx(p, ym), t => t.amt); const pp = pct(sp, p.budget); return tile({ icon: p.icon, label: esc(p.name), val: p.budget ? pct0(pp) : short(sp), sub: p.budget ? 'còn ' + short(p.budget - sp) : 'đã chi', tone: !p.budget ? 'orange' : pp >= 100 ? 'red' : pp >= 80 ? 'yellow' : 'green', act: `data-a="go" data-v="plan" data-id="${p.id}"` }); }).join('')}</div>`;
+    h += `<div class="sec">🎯 Dự định <button data-a="go" data-v="plans">Xem tất cả</button></div><div class="tiles">${mp.map(p => { const sp = sum(planTx(p, ym), t => t.amt); const pp = pct(sp, planBudget(p, ym)); return tile({ icon: p.icon, label: esc(p.name), val: planBudget(p, ym) ? pct0(pp) : short(sp), sub: planBudget(p, ym) ? 'còn ' + short(planBudget(p, ym) - sp) : 'đã chi', tone: !planBudget(p, ym) ? 'orange' : pp >= 100 ? 'red' : pp >= 80 ? 'yellow' : 'green', act: `data-a="go" data-v="plan" data-id="${p.id}"` }); }).join('')}</div>`;
   }
   const recent = sortTx(D.txns).slice(0, 5);
   h += `<div class="sec">🧾 Gần đây <button data-a="tab" data-v="txns">Xem tất cả</button></div>`;
@@ -121,9 +121,9 @@ function mini3(nw) {
   const bor = D.debts.filter(d => d.kind === 'borrow' && !debtDone(d)), lend = D.debts.filter(d => d.kind === 'lend' && debtLeft(d) > 0);
   const ni = bor.filter(isInst).length;
   return `<div class="mini3">
-   <button style="background:#e3f4ea" data-a="tab" data-v="assets"><div class="t1">📈 Tài sản</div><b>${short(nw.st + nw.gd)}</b><div class="t2">CK ${short(nw.st)} · Vàng ${short(nw.gd)}</div></button>
-   <button style="background:#fde7e3" data-a="goDebts" data-v="borrow"><div class="t1">📕 Mình nợ</div><b class="${nw.pay ? 'exp' : ''}">${short(nw.pay)}</b><div class="t2">${bor.length ? bor.length + ' khoản' + (ni ? ' · ' + ni + ' trả góp' : '') : 'không nợ'}</div></button>
-   <button style="background:#f0e6fa" data-a="goDebts" data-v="lend"><div class="t1">🤝 Người ta nợ</div><b class="${nw.recv ? 'inc' : ''}">${short(nw.recv)}</b><div class="t2">${lend.length ? esc(lend.slice(0, 2).map(d => d.person).join(', ')) : 'không có'}</div></button></div>`;
+   <button style="background:#e1f3e8" data-a="tab" data-v="assets"><div class="t1">📈 Tài sản</div><b>${short(nw.st + nw.gd)}</b><div class="t2">CK ${short(nw.st)} · Vàng ${short(nw.gd)}</div></button>
+   <button style="background:#fcebeb" data-a="goDebts" data-v="borrow"><div class="t1">📕 Mình nợ</div><b class="${nw.pay ? 'exp' : ''}">${short(nw.pay)}</b><div class="t2">${bor.length ? bor.length + ' khoản' + (ni ? ' · ' + ni + ' trả góp' : '') : 'không nợ'}</div></button>
+   <button style="background:#efeaf7" data-a="goDebts" data-v="lend"><div class="t1">🤝 Người ta nợ</div><b class="${nw.recv ? 'inc' : ''}">${short(nw.recv)}</b><div class="t2">${lend.length ? esc(lend.slice(0, 2).map(d => d.person).join(', ')) : 'không có'}</div></button></div>`;
 }
 /* thẻ chi phí cố định */
 function fixedCard(fs) {
@@ -222,7 +222,7 @@ V.stats = () => {
   h += `<div class="card"><div class="seg ${ty}">${[['exp', 'Chi tiêu'], ['inc', 'Thu nhập']].map(([v, l]) => `<button class="${ty === v ? 'on' : ''}" data-a="stType" data-v="${v}">${l}</button>`).join('')}</div>`;
   if (rows.length) {
     h += `<div class="donutw">${donut(rows.map(([c, v]) => ({ v, color: catOf(c).color })))}<div class="c"><div><div class="xs mut">Tổng ${ty === 'exp' ? 'chi' : 'thu'}</div><div class="mid">${short(tot)}</div><div class="xs">${chg(tot, ptot, ty === 'inc')}</div></div></div></div>`;
-    const bud = isMonth && ty === 'exp' ? D.budget.cats : {};
+    const bud = isMonth && ty === 'exp' ? budgetFor(ym).cats : {};
     h += rows.map(([c, v]) => {
       const cc = catOf(c), p = pct(v, tot), pv = pbc[c] || 0, bv = bud[c] || 0, bp = pct(v, bv);
       return `<button class="tx" data-a="search" data-q="${esc(cc.name)}" data-a2="${a}" data-b2="${b}">${emBox(cc)}<div class="t"><div class="row"><b style="flex:1">${esc(cc.name)} <span class="mut" style="font-weight:500;font-size:12.5px">${pct0(p)}</span></b><span class="b">${money(v)}</span></div><div class="row xs"><span class="mut">${bv ? 'Ngân sách ' + short(bv) : ''}</span>${pv ? chg(v, pv, ty === 'inc') : '<span class="mut">mới</span>'}</div>${bv ? `<div class="bar"><i style="width:${clamp(bp, 0, 100)}%;background:${barColor(bp)}"></i></div>` : `<div class="bar"><i style="width:${p}%;background:${cc.color}"></i></div>`}</div></button>`;
@@ -236,7 +236,7 @@ V.stats = () => {
     h += `<div class="card"><div class="row sm"><b>📈 Thu / Chi 6 tháng</b><span class="xs"><span class="inc">■</span> Thu <span class="exp">■</span> Chi</span></div>${bars2(r6)}</div>`;
     const days = dim(ym), cur = ym === curYM(), td = new Date().getDate();
     const vals = []; for (let i = 1; i <= days; i++) { const ds = ym + '-' + pad(i); vals.push(cur && i > td ? null : sum(list.filter(t => t.type === 'exp' && t.date === ds), t => t.amt)); }
-    const lim = D.budget.total ? D.budget.total / days : 0;
+    const lim = budgetFor(ym).total ? budgetFor(ym).total / days : 0;
     const el = cur ? td : days;
     h += `<div class="card"><div class="row sm"><b>📆 Chi theo ngày</b><span class="xs mut">TB ${short(s.exp / el)}/ngày${lim ? ' · mức cho phép ' + short(lim) : ''}</span></div>${dailyBars(vals, days, lim, cur ? td - 1 : -1)}</div>`;
     h += `<div class="sec">💡 Nhận xét</div>` + suggestLine(ym) + (tiles(insights(ym)) || empty('💡', 'Cần thêm dữ liệu để có nhận xét'));
@@ -314,8 +314,8 @@ V.assets = () => {
   let h = cashCard(nw, 'wTransfer', '', true);
   const row = (icon, bg, name, sub, val, act) => `<button class="tx" ${act}><div class="em" style="background:${bg}">${icon}</div><div class="t"><b>${name}</b><small>${sub}</small></div><div class="a">${short(val)}</div><span class="chev">›</span></button>`;
   h += `<div class="card list">
-   ${row('📈', '#e3f4ea', 'Cổ phiếu', nw.sp.filter(p => p.qty > 0).length + ' mã · ' + `<span class="${nw.stPL >= 0 ? 'inc' : 'exp'}">${nw.stPL >= 0 ? 'lãi' : 'lỗ'} ${shortS(nw.stPL)}</span>`, nw.st, 'data-a="go" data-v="stocks"')}
-   ${row('🪙', '#fff3dc', 'Vàng', trimNum(sum(nw.gp, p => p.qty)) + ' chỉ · ' + `<span class="${nw.gdPL >= 0 ? 'inc' : 'exp'}">${nw.gdPL >= 0 ? 'lãi' : 'lỗ'} ${shortS(nw.gdPL)}</span>`, nw.gd, 'data-a="go" data-v="gold"')}
+   ${row('📈', '#e1f3e8', 'Cổ phiếu', nw.sp.filter(p => p.qty > 0).length + ' mã · ' + `<span class="${nw.stPL >= 0 ? 'inc' : 'exp'}">${nw.stPL >= 0 ? 'lãi' : 'lỗ'} ${shortS(nw.stPL)}</span>`, nw.st, 'data-a="go" data-v="stocks"')}
+   ${row('🪙', '#fcf3d8', 'Vàng', trimNum(sum(nw.gp, p => p.qty)) + ' chỉ · ' + `<span class="${nw.gdPL >= 0 ? 'inc' : 'exp'}">${nw.gdPL >= 0 ? 'lãi' : 'lỗ'} ${shortS(nw.gdPL)}</span>`, nw.gd, 'data-a="go" data-v="gold"')}
   </div>`;
   const bor = D.debts.filter(d => d.kind === 'borrow' && !debtDone(d));
   const once = sum(bor.filter(d => !isInst(d)), debtLeft), inst = sum(bor.filter(isInst), debtLeft);
@@ -332,21 +332,21 @@ V.more = () => {
   const it = (icon, bg, name, sub, act) => `<button class="tx" ${act}><div class="em" style="background:${bg}">${icon}</div><div class="t"><b>${name}</b><small>${sub}</small></div><span class="chev">›</span></button>`;
   const lb = D.settings.lastBackup;
   let h = `<div class="sec">Kế hoạch</div><div class="card list menu">
-   ${it('💰', '#fff3dc', 'Ngân sách', bi.total ? pct0(bi.pct) + ' tháng này' : 'Chưa đặt', 'data-a="go" data-v="budget"')}
-   ${it('🎯', '#ffe9d8', 'Dự định', D.plans.filter(planActive).length + ' đang chạy', 'data-a="go" data-v="plans"')}
-   ${it('🧾', '#ffe9d8', 'Chi phí cố định', D.fixed.length ? (fixedStatus().due ? 'Còn phải trả ' + short(fixedStatus().due) : 'Kỳ này đã trả hết ✓') : 'Nhà, điện, nước, wifi…', 'data-a="go" data-v="fixed"')}
-   ${it('🔁', '#e4effb', 'Giao dịch định kỳ', D.recur.filter(r => r.active).length + ' khoản đang chạy', 'data-a="go" data-v="recur"')}
-   ${it('🐷', '#e3f4ea', 'Mục tiêu tiết kiệm', D.goals.length + ' mục tiêu', 'data-a="go" data-v="goals"')}
-   ${it('🤝', '#f0e6fa', 'Sổ vay nợ', D.debts.filter(d => !debtDone(d)).length + ' khoản chưa xong', 'data-a="go" data-v="debts"')}
+   ${it('💰', '#fcf3d8', 'Ngân sách', bi.total ? pct0(bi.pct) + ' tháng này' : 'Chưa đặt', 'data-a="go" data-v="budget"')}
+   ${it('🎯', '#e8f1e3', 'Dự định', D.plans.filter(planActive).length + ' đang chạy', 'data-a="go" data-v="plans"')}
+   ${it('🧾', '#e8f1e3', 'Chi phí cố định', D.fixed.length ? (fixedStatus().due ? 'Còn phải trả ' + short(fixedStatus().due) : 'Kỳ này đã trả hết ✓') : 'Nhà, điện, nước, wifi…', 'data-a="go" data-v="fixed"')}
+   ${it('🔁', '#e6f1f9', 'Giao dịch định kỳ', D.recur.filter(r => r.active).length + ' khoản đang chạy', 'data-a="go" data-v="recur"')}
+   ${it('🐷', '#e1f3e8', 'Mục tiêu tiết kiệm', D.goals.length + ' mục tiêu', 'data-a="go" data-v="goals"')}
+   ${it('🤝', '#efeaf7', 'Sổ vay nợ', D.debts.filter(d => !debtDone(d)).length + ' khoản chưa xong', 'data-a="go" data-v="debts"')}
   </div><div class="sec">Thiết lập</div><div class="card list menu">
-   ${it('⚡', '#ffe9d8', 'Nút 1 chạm & mẫu nhanh', D.tpl.length + ' mẫu', 'data-a="go" data-v="tpls"')}
-   ${it('🗂', '#f3e8dc', 'Danh mục', catsOf('exp').length + ' chi · ' + catsOf('inc').length + ' thu', 'data-a="go" data-v="cats"')}
-   ${it('💳', '#e4effb', 'Tiền lúc bắt đầu & điều chỉnh', 'Khớp tiền trong app với tiền thật', 'data-a="go" data-v="walletInit"')}
-   ${it('📈', '#e3f4ea', 'Phí & thuế đầu tư', 'Phí ' + trimNum(D.settings.fee) + '% · Thuế bán ' + trimNum(D.settings.tax) + '%', 'data-a="go" data-v="settings"')}
+   ${it('⚡', '#e8f1e3', 'Nút 1 chạm & mẫu nhanh', D.tpl.length + ' mẫu', 'data-a="go" data-v="tpls"')}
+   ${it('🗂', '#f1f6ef', 'Danh mục', catsOf('exp').length + ' chi · ' + catsOf('inc').length + ' thu', 'data-a="go" data-v="cats"')}
+   ${it('💳', '#e6f1f9', 'Tiền lúc bắt đầu & điều chỉnh', 'Khớp tiền trong app với tiền thật', 'data-a="go" data-v="walletInit"')}
+   ${it('📈', '#e1f3e8', 'Phí & thuế đầu tư', 'Phí ' + trimNum(D.settings.fee) + '% · Thuế bán ' + trimNum(D.settings.tax) + '%', 'data-a="go" data-v="settings"')}
   </div><div class="sec">Dữ liệu</div><div class="card list menu">
-   ${it('💾', '#e3f4ea', 'Sao lưu & khôi phục', lb ? 'Lần cuối ' + dmy(lb) : 'Chưa sao lưu', 'data-a="go" data-v="backup"')}
-   ${it('📲', '#ffe9d8', 'Cài P MONEY lên màn hình chính', 'Hướng dẫn', 'data-a="go" data-v="install"')}
-   ${it('⚙️', '#eef0f4', 'Cài đặt khác', 'Xoá dữ liệu, giới thiệu', 'data-a="go" data-v="settings"')}
+   ${it('💾', '#e1f3e8', 'Sao lưu & khôi phục', lb ? 'Lần cuối ' + dmy(lb) : 'Chưa sao lưu', 'data-a="go" data-v="backup"')}
+   ${it('📲', '#e8f1e3', 'Cài P MONEY lên màn hình chính', 'Hướng dẫn', 'data-a="go" data-v="install"')}
+   ${it('⚙️', '#edf3eb', 'Cài đặt khác', 'Xoá dữ liệu, giới thiệu', 'data-a="go" data-v="settings"')}
   </div>`;
   return { top: topSm('Thêm'), html: h, tab: false };
 };

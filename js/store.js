@@ -3,18 +3,18 @@
 const KEY = 'pmoney_v1';
 
 const DEF_CATS = [
-  ['c_an', 'Ăn uống', '🍜', '#f08a3c', 'exp'], ['c_cafe', 'Cà phê', '☕', '#a2845e', 'exp'],
-  ['c_cho', 'Đi chợ', '🛒', '#4caf7a', 'exp'], ['c_dichuyen', 'Di chuyển', '🛵', '#4a90d9', 'exp'],
-  ['c_xang', 'Xăng xe', '⛽', '#5b7bd5', 'exp'], ['c_nha', 'Nhà ở', '🏠', '#7b61c9', 'exp'],
-  ['c_diennuoc', 'Điện nước', '💡', '#e6b422', 'exp'], ['c_dt', 'Điện thoại & Internet', '📱', '#3fb0c9', 'exp'],
-  ['c_muasam', 'Mua sắm', '🛍️', '#c45bd6', 'exp'], ['c_giaitri', 'Giải trí', '🎬', '#e35d8f', 'exp'],
-  ['c_thethao', 'Thể thao', '🏸', '#2fa36b', 'exp'], ['c_suckhoe', 'Sức khoẻ', '💊', '#e25b5b', 'exp'],
-  ['c_giadinh', 'Gia đình', '👨‍👩‍👧', '#d98a4e', 'exp'], ['c_qua', 'Quà tặng', '🎁', '#d9534f', 'exp'],
-  ['c_hoc', 'Học tập', '📚', '#5e7ce2', 'exp'], ['c_tragop', 'Trả góp', '💳', '#4a7fc9', 'exp'], ['c_phidt', 'Phí đầu tư', '📉', '#8d7b6e', 'exp'],
-  ['c_khac', 'Khác', '📦', '#9a8c82', 'exp'],
-  ['c_luong', 'Lương', '💼', '#3d9b6a', 'inc'], ['c_hh', 'Hoa hồng', '🤝', '#2f9e8f', 'inc'],
-  ['c_thuong', 'Thưởng', '🏆', '#e0a21e', 'inc'], ['c_dautu', 'Đầu tư', '📈', '#4a90d9', 'inc'],
-  ['c_duoccho', 'Được cho', '🧧', '#e0574f', 'inc'], ['c_khacthu', 'Khác', '💰', '#9a8c82', 'inc'],
+  ['c_an', 'Ăn uống', '🍜', '#eab89a', 'exp'], ['c_cafe', 'Cà phê', '☕', '#c9b896', 'exp'],
+  ['c_cho', 'Đi chợ', '🛒', '#72ad91', 'exp'], ['c_dichuyen', 'Di chuyển', '🛵', '#a8cde8', 'exp'],
+  ['c_xang', 'Xăng xe', '⛽', '#91cfc3', 'exp'], ['c_nha', 'Nhà ở', '🏠', '#c9b9e2', 'exp'],
+  ['c_diennuoc', 'Điện nước', '💡', '#ebd89c', 'exp'], ['c_dt', 'Điện thoại & Internet', '📱', '#b7e4d3', 'exp'],
+  ['c_muasam', 'Mua sắm', '🛍️', '#e9a5a5', 'exp'], ['c_giaitri', 'Giải trí', '🎬', '#dcb6cc', 'exp'],
+  ['c_thethao', 'Thể thao', '🏸', '#a8c3a0', 'exp'], ['c_suckhoe', 'Sức khoẻ', '💊', '#e8b49b', 'exp'],
+  ['c_giadinh', 'Gia đình', '👨‍👩‍👧', '#c5d8a4', 'exp'], ['c_qua', 'Quà tặng', '🎁', '#f0c2bd', 'exp'],
+  ['c_hoc', 'Học tập', '📚', '#9fb8dd', 'exp'], ['c_tragop', 'Trả góp', '💳', '#8fb3d9', 'exp'], ['c_phidt', 'Phí đầu tư', '📉', '#b5c2b0', 'exp'],
+  ['c_khac', 'Khác', '📦', '#b8c4b9', 'exp'],
+  ['c_luong', 'Lương', '💼', '#72ad91', 'inc'], ['c_hh', 'Hoa hồng', '🤝', '#91cfc3', 'inc'],
+  ['c_thuong', 'Thưởng', '🏆', '#ebd89c', 'inc'], ['c_dautu', 'Đầu tư', '📈', '#a8cde8', 'inc'],
+  ['c_duoccho', 'Được cho', '🧧', '#e9a5a5', 'inc'], ['c_khacthu', 'Khác', '💰', '#b8c4b9', 'inc'],
 ].map(([id, name, icon, color, type]) => ({ id, name, icon, color, type, hidden: false }));
 
 function defaults() {
@@ -22,7 +22,7 @@ function defaults() {
     v: 1, setup: false, created: today(),
     wallets: [{ id: 'cash', name: 'Tiền mặt', icon: '💵', init: 0 }, { id: 'bank', name: 'Chuyển khoản', icon: '🏦', init: 0 }],
     cats: DEF_CATS.map(c => ({ ...c })),
-    txns: [], plans: [], budget: { total: 0, cats: {} }, recur: [], goals: [], debts: [],
+    txns: [], plans: [], budget: { total: 0, cats: {} }, budgets: {}, recur: [], goals: [], debts: [],
     stocks: { trades: [], prices: {} },
     gold: { trades: [], kinds: ['SJC', 'Nhẫn 9999', 'Trang sức'], prices: {} },
     tpl: [], fixed: [], learn: { notes: {}, kw: {}, persons: {}, amts: {} },
@@ -41,6 +41,12 @@ function load() {
   for (const k in base.settings) if (d.settings[k] === undefined) d.settings[k] = base.settings[k];
   for (const k in base.learn) if (d.learn[k] === undefined) d.learn[k] = base.learn[k];
   for (const c of DEF_CATS) if (!d.cats.some(x => x.id === c.id)) d.cats.push({ ...c });
+  /* bảng màu Matcha: đổi màu các danh mục mặc định còn giữ màu cũ */
+  const OLDC = ['#f08a3c','#a2845e','#4caf7a','#427ba4','#5b7bd5','#7b61c9','#e6b422','#3fb0c9','#c45bd6','#e35d8f','#2fa36b','#e25b5b','#d98a4e','#d9534f','#5e7ce2','#4a7fc9','#8d7b6e','#9a8c82','#28734d','#2f9e8f','#e0a21e','#ad4545'];
+  for (const c of d.cats) { const dc = DEF_CATS.find(x => x.id === c.id); if (dc && OLDC.includes(String(c.color).toLowerCase())) c.color = dc.color; }
+  /* ngân sách theo tháng: chuyển ngân sách chung cũ thành ngân sách của tháng hiện tại */
+  if (!Object.keys(d.budgets).length && d.budget && (d.budget.total || Object.keys(d.budget.cats || {}).length)) d.budgets[curYM()] = { total: d.budget.total || 0, cats: { ...(d.budget.cats || {}) } };
+  for (const p of d.plans) if (p.kind === 'monthly' && !p.budgets) p.budgets = p.budget ? { [curYM()]: p.budget } : {};
   return d;
 }
 function save() {
@@ -153,6 +159,26 @@ function netWorth() {
 }
 function snapNW() { D.nwHist[curYM()] = Math.round(netWorth().total); }
 
+/* ---------- ngân sách theo tháng ----------
+   Tháng chưa tự đặt thì dùng ngân sách của tháng gần nhất trước nó đã đặt. */
+function budgetFor(ym) {
+  const ks = Object.keys(D.budgets || {}).filter(k => k <= ym).sort(), k = ks[ks.length - 1];
+  const b = k ? D.budgets[k] : { total: 0, cats: {} };
+  return { total: b.total || 0, cats: b.cats || {}, from: k || null, own: k === ym };
+}
+/* lấy ngân sách tháng ym để sửa: nếu tháng đó chưa đặt riêng thì chép từ tháng đang dùng */
+function budgetEdit(ym) {
+  if (!D.budgets[ym]) { const b = budgetFor(ym); D.budgets[ym] = { total: b.total, cats: { ...b.cats } }; }
+  return D.budgets[ym];
+}
+function planBudget(p, ym = curYM()) {
+  if (!p) return 0;
+  if (p.kind !== 'monthly') return p.budget || 0;
+  const bs = p.budgets || {}, ks = Object.keys(bs).filter(k => k <= ym).sort();
+  return ks.length ? bs[ks[ks.length - 1]] : 0;
+}
+const planBudgetFrom = (p, ym) => { const ks = Object.keys(p.budgets || {}).filter(k => k <= ym).sort(); return ks[ks.length - 1] || null; };
+
 /* ---------- ngân sách ---------- */
 function budgetInfo(ym) {
   const [a, b] = monthRange(ym);
@@ -162,7 +188,7 @@ function budgetInfo(ym) {
   const days = dim(ym);
   const day = isCur ? new Date().getDate() : (ym < curYM() ? days : 0);
   const forecast = isCur && day ? spent / day * days : spent;
-  const total = D.budget.total || 0;
+  const total = budgetFor(ym).total;
   const td = today();
   const todaySpent = isCur ? sum(list.filter(t => t.date === td), t => t.amt) : 0;
   const daysLeft = isCur ? days - day + 1 : 0;

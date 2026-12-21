@@ -68,9 +68,9 @@ function addTxRecord(r) {
 function budgetWarn(t) {
   if (t.type !== 'exp' || ymOf(t.date) !== curYM()) return '';
   const bi = budgetInfo(curYM());
-  const cb = D.budget.cats[t.cat];
+  const cb = budgetFor(curYM()).cats[t.cat];
   if (cb) { const sp = bi.byC[t.cat] || 0, p = pct(sp, cb); if (p >= 100) return ` · ⚠️ ${catOf(t.cat).name} đã vượt ngân sách`; if (p >= 80) return ` · ${catOf(t.cat).name} đã dùng ${pct0(p)}`; }
-  if (t.plan) { const pl = planOf(t.plan); if (pl && pl.budget) { const p = pct(sum(planTx(pl, curYM()), x => x.amt), pl.budget); if (p >= 80) return ` · ${pl.icon} ${pct0(p)} ngân sách`; } }
+  if (t.plan) { const pl = planOf(t.plan); if (pl && planBudget(pl)) { const p = pct(sum(planTx(pl, curYM()), x => x.amt), planBudget(pl)); if (p >= 80) return ` · ${pl.icon} ${pct0(p)} ngân sách`; } }
   if (bi.total && bi.pct >= 80) return ` · Ngân sách tháng ${pct0(bi.pct)}`;
   return '';
 }
@@ -115,7 +115,7 @@ const csvCell = v => { const s = String(v ?? ''); return /[",\n;]/.test(s) ? '"'
 
 /* ---------- HÀNH ĐỘNG ---------- */
 const A = {
-  go: d => { const p = {}; if (d.id) p.id = d.id; if (d.ym) p.ym = d.ym; if (d.v === 'plan') S.pm = curYM(); if (d.v === 'prices') initPrices(); if (d.v === 'summary' && d.ym) { D.settings.summarySeen = d.ym; save(); } go(d.v, p); },
+  go: d => { const p = {}; if (d.id) p.id = d.id; if (d.ym) p.ym = d.ym; if (d.v === 'plan') S.pm = curYM(); if (d.v === 'budget') S.bm = curYM(); if (d.v === 'prices') initPrices(); if (d.v === 'summary' && d.ym) { D.settings.summarySeen = d.ym; save(); } go(d.v, p); },
   back, tab: d => tab(d.v),
   undo: () => { if (undoFn) { undoFn(); undoFn = null; $$('.toast').forEach(x => x.remove()); } },
   add: d => { S.F = newTxForm(d.rep ? { rep: d.rep } : {}); go('add'); },
@@ -198,20 +198,30 @@ const A = {
   },
   /* dự định */
   planNew: () => { S.F = { name: '', icon: '🏓', kind: 'monthly', budget: 0, start: today(), end: '', cat: 'c_thethao' }; go('planForm'); },
-  planEdit: d => { const p = planOf(d.id); S.F = { ...p }; go('planForm'); },
+  planEdit: d => { const p = planOf(d.id); S.F = { ...p, budget: planBudget(p) }; go('planForm'); },
   planSave: () => {
     const F = S.F; if (!F.name.trim()) return toast('Nhập tên dự định');
-    const rec = { id: F.id || uid(), name: F.name.trim(), icon: F.icon, kind: F.kind, budget: F.budget || 0, start: F.kind === 'once' ? F.start : '', end: F.kind === 'once' ? F.end : '', cat: F.cat || '', archived: !!F.archived };
+    const old = planOf(F.id);
+    const rec = { id: F.id || uid(), name: F.name.trim(), icon: F.icon, kind: F.kind, budget: F.budget || 0, start: F.kind === 'once' ? F.start : '', end: F.kind === 'once' ? F.end : '', cat: F.cat || '', archived: !!F.archived, budgets: { ...((old && old.budgets) || {}) } };
+    if (rec.kind === 'monthly' && (!old || F.budget !== planBudget(old))) rec.budgets[curYM()] = F.budget || 0;
     const i = D.plans.findIndex(p => p.id === rec.id); if (i >= 0) D.plans[i] = rec; else D.plans.push(rec);
     back(); commit('✓ Đã lưu dự định ' + esc(rec.name));
   },
   planArch: () => { const p = planOf(S.F.id); p.archived = !p.archived; S.F.archived = p.archived; save(); back(); toast(p.archived ? '✓ Đã đánh dấu xong' : '↺ Đã mở lại'); },
   planDel: () => { if (!confirm('Xoá dự định này? Các giao dịch vẫn được giữ.')) return; const id = S.F.id; D.plans = D.plans.filter(p => p.id !== id); D.txns.forEach(t => { if (t.plan === id) t.plan = ''; }); save(); if (S.stack.some(s => s.v === 'plans')) backTo('plans'); else back(); toast('🗑 Đã xoá dự định'); },
-  shiftPM: d => { const m = addMonths(S.pm, +d.k); if (m <= curYM()) { S.pm = m; render(true); } },
+  shiftPM: d => { const m = addMonths(S.pm, +d.k); if (m <= addMonths(curYM(), 12)) { S.pm = m; render(true); } },
   planView: d => { S.planView = d.v; render(true); },
   /* ngân sách */
-  budQuick: d => { const v = Number(d.v), k = d.k || 'total'; if (k === 'total') D.budget.total = v; else if (v) D.budget.cats[k] = v; else delete D.budget.cats[k]; commit(v ? '✓ Ngân sách ' + (k === 'total' ? 'tháng' : catOf(k).name) + ' ' + short(v) : '✓ Đã bỏ ngân sách ' + catOf(k).name); },
+  budQuick: d => { const v = Number(d.v), k = d.k || 'total', B = budgetEdit(S.bm || curYM()); if (k === 'total') B.total = v; else if (v) B.cats[k] = v; else delete B.cats[k]; commit(v ? '✓ Ngân sách ' + (k === 'total' ? 'tháng' : catOf(k).name) + ' ' + short(v) : '✓ Đã bỏ ngân sách ' + catOf(k).name); },
   budOpen: d => { S.budOpen = S.budOpen === d.k ? null : d.k; render(true); },
+  budShift: d => { S.bm = addMonths(S.bm || curYM(), +d.k); S.budOpen = null; render(true); },
+  budReset: () => { const ym = S.bm || curYM(); if (!confirm('Bỏ ngân sách đặt riêng của ' + mLabel(ym) + '? Tháng này sẽ dùng lại ngân sách của tháng trước.')) return; delete D.budgets[ym]; commit('↺ ' + mLabel(ym) + ' dùng lại ngân sách tháng trước'); },
+  planBudEdit: d => {
+    const p = planOf(d.id), ym = S.pm, cur = planBudget(p, ym); S.pbud = { id: p.id, ym };
+    openSheet(`<h3>${p.icon} Ngân sách ${esc(p.name)} · ${mLabel(ym)}</h3><input class="txtin c" id="pbX" inputmode="numeric" data-num value="${fmtInputNum(cur)}" style="font-size:24px"><div class="chips" style="justify-content:center;margin-top:8px">${[1e5, 2e5, 5e5, 1e6].map(x => `<button class="chip" data-a="pbChip" data-v="${x}">${short(x)}</button>`).join('')}</div><div class="xs mut center" style="margin-top:8px">Các tháng sau chưa đặt riêng sẽ dùng theo số này</div><button class="btn" data-a="pbSave">💾 Lưu</button>`);
+  },
+  pbChip: d => { $('#pbX').value = money(d.v); },
+  pbSave: () => { const p = planOf(S.pbud.id); p.budgets = p.budgets || {}; p.budgets[S.pbud.ym] = numVal($('#pbX')); closeSheet(); commit('✓ Ngân sách ' + esc(p.name) + ' ' + mLabel(S.pbud.ym) + ': ' + short(p.budgets[S.pbud.ym])); },
   saveNow: d => { save(); toast(d.msg || '✓ Đã lưu'); if (d.back) back(); else render(true); },
   recTog: d => { const r = D.recur.find(x => x.id === d.id); r.active = !r.active; if (r.active) processRecur(); commit(r.active ? '▶ Đang chạy' : '⏸ Đã dừng'); },
   recDel: d => { if (!confirm('Xoá khoản định kỳ này? Các giao dịch đã ghi vẫn được giữ.')) return; D.recur = D.recur.filter(x => x.id !== d.id); commit('🗑 Đã xoá'); },
@@ -427,7 +437,7 @@ const IN = {
   sfFee: el => { S.F[el.dataset.f] = numVal(el); S.F[el.dataset.f + 'Edit'] = true; const t = $('#sftot'); if (t) t.innerHTML = sfTotHTML(); },
   prIn: el => { S.F.p[el.dataset.id] = numVal(el); },
   /* các ô này lưu ngay khi gõ (Safari trên iPhone không báo "change" khi app tự thêm dấu chấm) */
-  budIn: el => { const k = el.dataset.k, v = numVal(el); if (k === 'total') D.budget.total = v; else if (v) D.budget.cats[k] = v; else delete D.budget.cats[k]; save(); },
+  budIn: el => { const k = el.dataset.k, v = numVal(el), B = budgetEdit(S.bm || curYM()); if (k === 'total') B.total = v; else if (v) B.cats[k] = v; else delete B.cats[k]; save(); const n = $('#budnote'); if (n) n.innerHTML = '✓ Đã đặt riêng cho ' + mLabel(S.bm || curYM()); },
   walIn: el => { D.wallets.find(w => w.id === el.dataset.id).init = numVal(el); save(); const c = $('#wcur-' + el.dataset.id); if (c) c.textContent = 'Tiền hiện có: ' + vnd(walletBal(el.dataset.id)); const s = $('#wsum'); if (s) s.textContent = 'Tổng: ' + vnd(sum(D.wallets, w => +w.init || 0)); },
   pctIn: el => { const v = parseFloat(el.value.replace(',', '.')); D.settings[el.dataset.k] = isNaN(v) ? 0 : clamp(v, 0, 10); save(); },
   adjIn: el => { S.adj[el.dataset.id] = numVal(el); const r = $('#adjres'); if (r) r.innerHTML = adjPreview(); },

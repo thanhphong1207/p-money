@@ -44,12 +44,19 @@ function findWord(n, k, from = 0) {
 
 function parseAmount(n) {
   let m;
-  // 1tr2, 1 triệu 2, 1,5 triệu, 2 củ
-  m = /(\d+(?:[.,]\d+)?)\s*(trieu|tr|cu|m)(?![a-z])(?:\s*(\d{1,3})(?![\d.,]*\s*(?:k|nghin|ngan|tram)))?/.exec(n);
+  // 1tr, 1tr5, 1,5tr, 1.5tr, 1 triệu 2, 1 triệu rưỡi, 1 triệu 5 trăm, 1 triệu 50 nghìn, 2 củ
+  m = /(\d+(?:[.,]\d+)?)\s*(trieu|tr|cu|m)(?![a-z])/.exec(n);
   if (m) {
-    let v = parseFloat(m[1].replace(',', '.')) * 1e6;
-    if (m[3]) { const d = m[3]; v += d.length === 1 ? +d * 1e5 : d.length === 2 ? +d * 1e4 : +d * 1e3; }
-    return { amt: Math.round(v), i: m.index, len: m[0].length };
+    let v = parseFloat(m[1].replace(',', '.')) * 1e6, len = m[0].length;
+    const rest = n.slice(m.index + len);
+    let r;
+    if ((r = /^\s*ruoi(?![a-z])/.exec(rest))) { v += 5e5; len += r[0].length; }                                         // rưỡi = nửa triệu
+    else if ((r = /^\s*(\d{1,3})\s*tram(?![a-z])(?:\s*(?:nghin|ngan|k)(?![a-z]))?/.exec(rest))) { v += +r[1] * 1e5; len += r[0].length; } // 5 trăm (nghìn)
+    else if ((r = /^\s*(\d{1,3})\s*(?:nghin|ngan|k)(?![a-z])/.exec(rest))) { v += +r[1] * 1e3; len += r[0].length; }      // 50 nghìn
+    else if ((r = /^\s*(\d{1,3})(?![\d.,])/.exec(rest))) {                                                                  // 1 chữ số = trăm nghìn, 2 = chục nghìn, 3 = nghìn
+      const d = r[1]; v += d.length === 1 ? +d * 1e5 : d.length === 2 ? +d * 1e4 : +d * 1e3; len += r[0].length;
+    }
+    return { amt: Math.round(v), i: m.index, len };
   }
   // 2 trăm, 5 trăm rưỡi
   m = /(\d+)\s*tram(?![a-z])(\s*ruoi)?/.exec(n);
@@ -93,7 +100,7 @@ function parseDateIn(n) {
 }
 
 function splitItems(text) {
-  return text.split(/[,;\n]+|\s+(?:và|va|rồi|roi|với|voi)\s+(?=[^\d]*\d)/i).map(s => s.trim()).filter(Boolean);
+  return text.split(/(?:,(?!\d)|[;\n])+|\s+(?:và|va|rồi|roi|với|voi)\s+(?=[^\d]*\d)/i).map(s => s.trim()).filter(Boolean);
 }
 
 function parseOne(orig, ctx) {

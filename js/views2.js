@@ -130,9 +130,10 @@ V.search = () => {
   if (!isInc) {
     let bud = 0, bl = '';
     if (S.sr.per === 'month') {
-      if (r.plans.length === 1 && planOf(r.plans[0]).budget) { bud = planOf(r.plans[0]).budget; bl = 'Ngân sách dự định'; }
-      else if (r.cats.length === 1 && D.budget.cats[r.cats[0]]) { bud = D.budget.cats[r.cats[0]]; bl = 'Ngân sách danh mục'; }
-      else if (D.budget.total) { bud = D.budget.total; bl = 'Ngân sách tháng'; }
+      const B = budgetFor(curYM());
+      if (r.plans.length === 1 && planBudget(planOf(r.plans[0]))) { bud = planBudget(planOf(r.plans[0])); bl = 'Ngân sách dự định'; }
+      else if (r.cats.length === 1 && B.cats[r.cats[0]]) { bud = B.cats[r.cats[0]]; bl = 'Ngân sách danh mục'; }
+      else if (B.total) { bud = B.total; bl = 'Ngân sách tháng'; }
     }
     if (bud) tl.push({ icon: '🎯', label: bl, val: pct0(pct(tot, bud)), sub: tot <= bud ? 'còn ' + short(bud - tot) : 'vượt ' + short(tot - bud), tone: pct(tot, bud) >= 100 ? 'red' : pct(tot, bud) >= 80 ? 'yellow' : 'orange' });
     const allExp = sum(D.txns.filter(t => t.type === 'exp' && t.date >= a && t.date <= b), t => t.amt);
@@ -169,8 +170,8 @@ V.plans = () => {
   const ym = curYM();
   const act = D.plans.filter(planActive), old = D.plans.filter(p => !planActive(p));
   const mon = act.filter(p => p.kind === 'monthly'), once = act.filter(p => p.kind === 'once');
-  const card = p => { const sp = sum(planTx(p, ym), t => t.amt), pp = pct(sp, p.budget), n = planTx(p, ym).length; return `<button class="card" style="width:100%;text-align:left;${planActive(p) ? '' : 'opacity:.65'}" data-a="go" data-v="plan" data-id="${p.id}"><div class="row"><div class="row" style="gap:10px"><div class="em" style="background:var(--accent-soft);font-size:21px">${p.icon}</div><div><b>${esc(p.name)}</b><div class="xs mut">${p.kind === 'monthly' ? n + ' lần · ' + mShort(ym) : (p.start ? dm(p.start) : '') + (p.end ? ' – ' + dm(p.end) : '')}</div></div></div><div style="text-align:right"><div class="mid ${pp >= 100 ? 'exp' : ''}">${short(sp)}</div>${p.budget ? `<div class="xs mut">/ ${short(p.budget)}</div>` : ''}</div></div>${p.budget ? `<div class="bar thick"><i style="width:${clamp(pp, 0, 100)}%;background:${barColor(pp)}"></i></div><div class="row xs" style="margin-top:5px"><span class="pill ${pp >= 100 ? 'r' : pp >= 80 ? 'o' : ''}">${pct0(pp)} · ${sp <= p.budget ? 'còn ' + short(p.budget - sp) : 'vượt ' + short(sp - p.budget)}</span></div>` : ''}</button>`; };
-  const bm = sum(mon, p => p.budget || 0), sm = sum(mon, p => sum(planTx(p, ym), t => t.amt));
+  const card = p => { const sp = sum(planTx(p, ym), t => t.amt), pp = pct(sp, planBudget(p, ym)), n = planTx(p, ym).length; return `<button class="card" style="width:100%;text-align:left;${planActive(p) ? '' : 'opacity:.65'}" data-a="go" data-v="plan" data-id="${p.id}"><div class="row"><div class="row" style="gap:10px"><div class="em" style="background:var(--accent-soft);font-size:21px">${p.icon}</div><div><b>${esc(p.name)}</b><div class="xs mut">${p.kind === 'monthly' ? n + ' lần · ' + mShort(ym) : (p.start ? dm(p.start) : '') + (p.end ? ' – ' + dm(p.end) : '')}</div></div></div><div style="text-align:right"><div class="mid ${pp >= 100 ? 'exp' : ''}">${short(sp)}</div>${planBudget(p, ym) ? `<div class="xs mut">/ ${short(planBudget(p, ym))}</div>` : ''}</div></div>${planBudget(p, ym) ? `<div class="bar thick"><i style="width:${clamp(pp, 0, 100)}%;background:${barColor(pp)}"></i></div><div class="row xs" style="margin-top:5px"><span class="pill ${pp >= 100 ? 'r' : pp >= 80 ? 'o' : ''}">${pct0(pp)} · ${sp <= planBudget(p, ym) ? 'còn ' + short(planBudget(p, ym) - sp) : 'vượt ' + short(sp - planBudget(p, ym))}</span></div>` : ''}</button>`; };
+  const bm = sum(mon, p => planBudget(p, ym)), sm = sum(mon, p => sum(planTx(p, ym), t => t.amt));
   let h = mon.length ? `<div class="grid3 mb">${kpi('Ngân sách ' + mShort(ym), short(bm), 'k-net')}${kpi('Đã chi', short(sm), 'k-exp')}${kpi('Còn lại', short(bm - sm), 'k-inc')}</div>` : '';
   if (!D.plans.length) h += empty('🎯', 'Tạo dự định cho hoạt động như Pickleball, Cầu lông, Tết, du lịch… để theo dõi ngân sách riêng');
   if (mon.length) h += `<div class="sec">🔁 Hàng tháng · ${mShort(ym)}</div>` + mon.map(card).join('');
@@ -181,10 +182,11 @@ V.plans = () => {
 };
 V.plan = p => {
   const pl = planOf(p.id); if (!pl) return V.plans();
-  const ym = S.pm, list = sortTx(planTx(pl, ym)), sp = sum(list, t => t.amt), pp = pct(sp, pl.budget);
-  let h = pl.kind === 'monthly' ? monthNav(ym, 'shiftPM') : '';
-  h += `<div class="card" style="text-align:center">${pl.budget ? `<div class="donutw" style="width:140px;height:140px">${ring(pp, barColor(pp) === 'var(--exp)' ? '#e0574f' : barColor(pp) === 'var(--warn)' ? '#d9931a' : '#3d9b6a', 140)}<div class="c"><div><div class="mid">${pct0(pp)}</div><div class="xs mut">ngân sách</div></div></div></div>` : `<div class="big" style="margin:8px 0">${vnd(sp)}</div>`}
-   <div class="grid3" style="margin-top:8px">${kpi('Đã chi', short(sp), 'k-exp')}${kpi('Ngân sách', pl.budget ? short(pl.budget) : '—', 'k-net')}${kpi(sp <= pl.budget ? 'Còn lại' : 'Vượt', pl.budget ? short(Math.abs(pl.budget - sp)) : '—', sp <= pl.budget ? 'k-inc' : 'k-exp')}</div></div>`;
+  const ym = S.pm, list = sortTx(planTx(pl, ym)), sp = sum(list, t => t.amt), B = planBudget(pl, ym), pp = pct(sp, B);
+  let h = pl.kind === 'monthly' ? `<div class="mnav"><button data-a="shiftPM" data-k="-1">‹</button><b>${mLabel(ym)}</b><button data-a="shiftPM" data-k="1">›</button></div>` : '';
+  h += `<div class="card" style="text-align:center">${B ? `<div class="donutw" style="width:140px;height:140px">${ring(pp, barColor(pp) === 'var(--exp)' ? '#ad4545' : barColor(pp) === 'var(--warn)' ? '#886421' : '#638567', 140)}<div class="c"><div><div class="mid">${pct0(pp)}</div><div class="xs mut">ngân sách</div></div></div></div>` : `<div class="big" style="margin:8px 0">${vnd(sp)}</div>`}
+   <div class="grid3" style="margin-top:8px">${kpi('Đã chi', short(sp), 'k-exp')}${kpi('Ngân sách', B ? short(B) : '—', 'k-net')}${kpi(sp <= B ? 'Còn lại' : 'Vượt', B ? short(Math.abs(B - sp)) : '—', sp <= B ? 'k-inc' : 'k-exp')}</div></div>`;
+  if (pl.kind === 'monthly') { const fr = planBudgetFrom(pl, ym); h += `<button class="alert ${fr === ym ? 'g' : 'o'}" data-a="planBudEdit" data-id="${pl.id}"><span class="ai">💰</span><span><b>Ngân sách ${mLabel(ym)}: ${B ? short(B) : 'chưa đặt'}</b>${fr === ym ? 'Đặt riêng cho tháng này' : fr ? 'Đang dùng theo ' + mLabel(fr) : 'Bấm để đặt'} · <span class="acc b">Sửa</span></span></button>`; }
   if (pl.kind === 'monthly') {
     const r6 = []; for (let i = 5; i >= 0; i--) { const m = addMonths(ym, -i); r6.push({ label: mShort(m), v: sum(planTx(pl, m), t => t.amt), on: i === 0 }); }
     const [a, b] = monthRange(ym), wk = []; let ws = weekStart(a);
@@ -203,7 +205,7 @@ V.planForm = () => {
   let h = `<div class="lbl">Tên dự định</div><input class="txtin" placeholder="VD: Pickleball, Tết 2027" value="${esc(F.name)}" data-in="fText" data-f="name" maxlength="30">`;
   h += `<div class="lbl">Biểu tượng</div><div class="emojis">${EMO.map(e => `<button class="${F.icon === e ? 'on' : ''}" data-a="fSet" data-f="icon" data-v="${e}">${e}</button>`).join('')}</div>`;
   h += `<div class="lbl">Loại</div><div class="wbtn"><button class="${F.kind === 'monthly' ? 'on' : ''}" data-a="fSet" data-f="kind" data-v="monthly">🔁 Hàng tháng</button><button class="${F.kind === 'once' ? 'on' : ''}" data-a="fSet" data-f="kind" data-v="once">📌 Một lần</button></div>`;
-  h += `<div class="lbl">💰 Ngân sách ${F.kind === 'monthly' ? 'mỗi tháng' : 'cả dự định'}</div><input class="txtin c" inputmode="numeric" placeholder="0" value="${fmtInputNum(F.budget)}" data-num data-in="fNum" data-f="budget"><div class="chips" style="margin-top:8px">${[1e5, 2e5, 5e5, 1e6].map(x => `<button class="chip ${F.budget === x ? 'on' : ''}" data-a="fSetN" data-f="budget" data-v="${x}">${short(x)}</button>`).join('')}</div>`;
+  h += `<div class="lbl">💰 Ngân sách ${F.kind === 'monthly' ? 'mỗi tháng <span>(áp dụng từ tháng này)</span>' : 'cả dự định'}</div><input class="txtin c" inputmode="numeric" placeholder="0" value="${fmtInputNum(F.budget)}" data-num data-in="fNum" data-f="budget"><div class="chips" style="margin-top:8px">${[1e5, 2e5, 5e5, 1e6].map(x => `<button class="chip ${F.budget === x ? 'on' : ''}" data-a="fSetN" data-f="budget" data-v="${x}">${short(x)}</button>`).join('')}</div>`;
   if (F.kind === 'once') h += `<div class="grid2"><div><div class="lbl">Bắt đầu</div><input type="date" class="txtin" value="${F.start || ''}" data-chg="fDate" data-f="start"></div><div><div class="lbl">Kết thúc</div><input type="date" class="txtin" value="${F.end || ''}" data-chg="fDate" data-f="end"></div></div>`;
   h += `<div class="lbl">🗂 Danh mục mặc định <span>(khi ghi bằng giọng nói)</span></div><div class="chips">${usageOrder('exp').slice(0, 10).map(c => `<button class="chip ${F.cat === c.id ? 'on' : ''}" data-a="fSet" data-f="cat" data-v="${c.id}">${c.icon} ${esc(c.name)}</button>`).join('')}</div>`;
   h += `<button class="btn" data-a="planSave">Lưu dự định</button>`;
@@ -214,17 +216,19 @@ V.planForm = () => {
 /* ---------- 💰 NGÂN SÁCH ---------- */
 const SMALL_CHIPS = [1e5, 2e5, 5e5, 1e6];
 V.budget = () => {
-  const ym = curYM(), bi = budgetInfo(ym);
-  let h = `<div class="card"><div class="row"><b>Tổng ${mLabel(ym)}</b><span class="sm">${short(bi.spent)} / <b>${short(bi.total)}</b></span></div><div class="bar thick"><i style="width:${clamp(bi.pct, 0, 100)}%;background:${barColor(bi.pct)}"></i></div><div class="row xs mut" style="margin-top:5px"><span>Đã dùng ${pct0(bi.pct)} · ngày ${bi.day}/${bi.days}</span><span>${bi.total ? 'Còn ' + short(Math.max(0, bi.allowance)) + '/ngày' : ''}</span></div></div>`;
-  h += `<div class="lbl">💰 Ngân sách cả tháng <span>· gõ số bất kỳ</span></div><input class="txtin c" inputmode="numeric" placeholder="0" value="${fmtInputNum(D.budget.total)}" data-num data-in="budIn" data-k="total"><div class="chips" style="margin-top:8px">${[5e6, 1e7, 1.5e7, 2e7].map(x => `<button class="chip ${D.budget.total === x ? 'on' : ''}" data-a="budQuick" data-k="total" data-v="${x}">${short(x)}</button>`).join('')}</div>`;
+  const ym = S.bm || curYM(), B = budgetFor(ym), bi = budgetInfo(ym), isCur = ym === curYM();
+  let h = `<div class="mnav"><button data-a="budShift" data-k="-1">‹</button><b>${mLabel(ym)}</b><button data-a="budShift" data-k="1">›</button></div>`;
+  h += `<div class="alert ${B.own ? 'g' : 'o'} txt" id="budnote" style="display:block">${B.own ? '✓ Đã đặt riêng cho ' + mLabel(ym) + ` · <button class="acc b" data-a="budReset">Dùng lại tháng trước</button>` : B.from ? '↪ Đang dùng ngân sách của <b>' + mLabel(B.from) + '</b>. Sửa bất kỳ số nào bên dưới là đặt riêng cho ' + mLabel(ym) + '.' : 'Chưa đặt ngân sách. Nhập số bên dưới để đặt cho ' + mLabel(ym) + ' và các tháng sau.'}</div>`;
+  if (isCur || ym < curYM()) h += `<div class="card"><div class="row"><b>Tổng ${mLabel(ym)}</b><span class="sm">${short(bi.spent)} / <b>${short(bi.total)}</b></span></div><div class="bar thick"><i style="width:${clamp(bi.pct, 0, 100)}%;background:${barColor(bi.pct)}"></i></div><div class="row xs mut" style="margin-top:5px"><span>Đã dùng ${pct0(bi.pct)}${isCur ? ' · ngày ' + bi.day + '/' + bi.days : ''}</span><span>${isCur && bi.total ? 'Còn ' + short(Math.max(0, bi.allowance)) + '/ngày' : ''}</span></div></div>`;
+  h += `<div class="lbl">💰 Ngân sách cả tháng <span>· gõ số bất kỳ</span></div><input class="txtin c" inputmode="numeric" placeholder="0" value="${fmtInputNum(B.total)}" data-num data-in="budIn" data-k="total"><div class="chips" style="margin-top:8px">${[5e6, 1e7, 1.5e7, 2e7].map(x => `<button class="chip ${B.total === x ? 'on' : ''}" data-a="budQuick" data-k="total" data-v="${x}">${short(x)}</button>`).join('')}</div>`;
   h += `<div class="sec">Theo danh mục <span class="xs mut" style="text-transform:none;font-weight:500">bấm tên để chọn nhanh</span></div><div class="card">${catsOf('exp').map(c => {
-    const v = D.budget.cats[c.id] || 0, sp = bi.byC[c.id] || 0, p = pct(sp, v), open = S.budOpen === c.id;
+    const v = B.cats[c.id] || 0, sp = bi.byC[c.id] || 0, p = pct(sp, v), open = S.budOpen === c.id;
     return `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="row"><button style="flex:1;text-align:left" data-a="budOpen" data-k="${c.id}">${c.icon} ${esc(c.name)} <span class="acc xs">${open ? '▲' : '▾'}</span></button><input inputmode="numeric" placeholder="—" value="${fmtInputNum(v)}" data-num data-in="budIn" data-k="${c.id}" style="width:116px;text-align:right;border:0;background:var(--accent-soft);border-radius:8px;padding:7px 8px;font-weight:700;font-size:15px"></div>
      ${open ? `<div class="chips" style="margin-top:7px">${SMALL_CHIPS.map(x => `<button class="chip ${v === x ? 'on' : ''}" data-a="budQuick" data-k="${c.id}" data-v="${x}">${short(x)}</button>`).join('')}<button class="chip ghost" data-a="budQuick" data-k="${c.id}" data-v="0">Bỏ</button></div>` : ''}
-     ${v ? `<div class="bar"><i style="width:${clamp(p, 0, 100)}%;background:${barColor(p)}"></i></div><div class="xs ${p >= 100 ? 'exp' : p >= 80 ? 'warn' : 'mut'}" style="margin-top:3px">${short(sp)} · ${p >= 100 ? 'Đã hết ngân sách' : p >= 80 ? 'Sắp hết · còn ' + short(v - sp) : 'Còn ' + short(v - sp)}</div>` : sp ? `<div class="xs mut">Đã chi ${short(sp)}</div>` : ''}</div>`;
+     ${v && (isCur || ym < curYM()) ? `<div class="bar"><i style="width:${clamp(p, 0, 100)}%;background:${barColor(p)}"></i></div><div class="xs ${p >= 100 ? 'exp' : p >= 80 ? 'warn' : 'mut'}" style="margin-top:3px">${short(sp)} · ${p >= 100 ? 'Đã hết ngân sách' : p >= 80 ? 'Sắp hết · còn ' + short(v - sp) : 'Còn ' + short(v - sp)}</div>` : sp ? `<div class="xs mut">Đã chi ${short(sp)}</div>` : ''}</div>`;
   }).join('')}</div>`;
-  h += `<button class="btn" data-a="saveNow" data-msg="✓ Đã lưu ngân sách">💾 Lưu ngân sách</button>`;
-  return { top: topSm('Ngân sách', { right: { a: 'saveNow', label: 'Lưu', attrs: 'data-msg="✓ Đã lưu ngân sách"' } }), html: h, tab: false };
+  h += `<button class="btn" data-a="saveNow" data-msg="✓ Đã lưu ngân sách ${mLabel(ym)}">💾 Lưu ngân sách ${mLabel(ym)}</button>`;
+  return { top: topSm('Ngân sách', { right: { a: 'saveNow', label: 'Lưu', attrs: `data-msg="✓ Đã lưu ngân sách ${mLabel(ym)}"` } }), html: h, tab: false };
 };
 
 /* ---------- 🔁 ĐỊNH KỲ ---------- */
@@ -268,13 +272,13 @@ V.debts = () => {
     const cyc = curCycle();
     h += `<div class="sec">💳 Trả góp</div>` + inst.map(d => {
       const k = instCount(d), paidNow = instTx(d).some(t => t.date >= cyc.start);
-      return `<div class="card"><button class="row" style="width:100%;text-align:left" data-a="go" data-v="debt" data-id="${d.id}"><div class="row" style="gap:10px;min-width:0"><div class="em" style="background:#e4effb">💳</div><div style="min-width:0"><b>${esc(d.person)}</b><span class="tag">trả góp</span><div class="xs mut">${short(d.monthly)}/tháng · ${d.months} tháng · ${d.wallet ? 'tiền vào ' + walOf(d.wallet).name : 'không qua ví'}</div></div></div><div style="text-align:right"><b class="exp">${short(debtLeft(d))}</b><div class="xs mut">/ ${short(d.amt)}</div></div></button>
+      return `<div class="card"><button class="row" style="width:100%;text-align:left" data-a="go" data-v="debt" data-id="${d.id}"><div class="row" style="gap:10px;min-width:0"><div class="em" style="background:#e6f1f9">💳</div><div style="min-width:0"><b>${esc(d.person)}</b><span class="tag">trả góp</span><div class="xs mut">${short(d.monthly)}/tháng · ${d.months} tháng · ${d.wallet ? 'tiền vào ' + walOf(d.wallet).name : 'không qua ví'}</div></div></div><div style="text-align:right"><b class="exp">${short(debtLeft(d))}</b><div class="xs mut">/ ${short(d.amt)}</div></div></button>
        <div class="prog">${Array.from({ length: d.months }, (_, i) => `<i class="${i < k ? 'on' : ''}"></i>`).join('')}</div>
        <div class="row xs" style="margin-top:5px"><span class="mut">Đã góp ${k}/${d.months} kỳ · còn ${d.months - k} kỳ</span><span class="${paidNow ? 'inc' : 'acc'} b">${paidNow ? '✓ Kỳ này đã góp' : 'Kỳ này chưa góp'}</span></div>
        <div class="grid2" style="margin-top:10px"><button class="btn sm" style="margin:0" data-a="fixPay" data-id="debt:${d.id}">✓ Ghi góp${paidNow ? ' thêm' : ' kỳ này'}</button><button class="btn ghost sm" style="margin:0" data-a="debtSettle" data-id="${d.id}">🏁 Tất toán sớm</button></div></div>`;
     }).join('');
   }
-  if (once.length) h += `<div class="sec">${tab === 'borrow' ? '💸 Trả thẳng' : '👤 Đang nợ mình'}</div><div class="card list">${once.map(d => { const l = debtLeft(d), p = pct(d.amt - l, d.amt), n = d.due ? daysBetween(today(), d.due) : null; return `<button class="tx" data-a="go" data-v="debt" data-id="${d.id}"><div class="em" style="background:${tab === 'lend' ? '#f0e6fa' : '#fde7e3'}">👤</div><div class="t"><b>${esc(d.person)}</b><small>${dm(d.date)}${d.note ? ' · ' + esc(d.note) : ''}${p ? ' · đã trả ' + pct0(p) : ''}</small></div><div style="text-align:right"><b class="${tab === 'lend' ? 'inc' : 'exp'}">${short(l)}</b>${n !== null ? `<div><span class="pill ${n < 0 ? 'r' : n <= 7 ? 'o' : 'g'}">${n < 0 ? 'quá ' + (-n) + ' ngày' : n === 0 ? 'hôm nay' : 'còn ' + n + ' ngày'}</span></div>` : ''}</div></button>`; }).join('')}</div>`;
+  if (once.length) h += `<div class="sec">${tab === 'borrow' ? '💸 Trả thẳng' : '👤 Đang nợ mình'}</div><div class="card list">${once.map(d => { const l = debtLeft(d), p = pct(d.amt - l, d.amt), n = d.due ? daysBetween(today(), d.due) : null; return `<button class="tx" data-a="go" data-v="debt" data-id="${d.id}"><div class="em" style="background:${tab === 'lend' ? '#efeaf7' : '#fcebeb'}">👤</div><div class="t"><b>${esc(d.person)}</b><small>${dm(d.date)}${d.note ? ' · ' + esc(d.note) : ''}${p ? ' · đã trả ' + pct0(p) : ''}</small></div><div style="text-align:right"><b class="${tab === 'lend' ? 'inc' : 'exp'}">${short(l)}</b>${n !== null ? `<div><span class="pill ${n < 0 ? 'r' : n <= 7 ? 'o' : 'g'}">${n < 0 ? 'quá ' + (-n) + ' ngày' : n === 0 ? 'hôm nay' : 'còn ' + n + ' ngày'}</span></div>` : ''}</div></button>`; }).join('')}</div>`;
   if (!active.length) h += empty(tab === 'lend' ? '🤝' : '📕', tab === 'lend' ? 'Không ai đang nợ bạn' : 'Bạn không nợ ai');
   if (done.length) h += `<div class="sec">✓ Đã xong</div><div class="card list" style="opacity:.6">${done.map(d => `<button class="tx" data-a="go" data-v="debt" data-id="${d.id}"><div class="em" style="background:var(--inc-soft)">${isInst(d) ? '💳' : '👤'}</div><div class="t"><b>${esc(d.person)}</b><small>${isInst(d) ? 'Trả góp ' + d.months + ' kỳ' + (d.settled ? ' · tất toán ' + dm(d.settled) : '') : 'Trả thẳng ' + short(d.amt)}</small></div><span class="pill">✓ xong</span></button>`).join('')}</div>`;
   h += `<button class="btn" data-a="debtNew">＋ Ghi khoản ${tab === 'lend' ? 'người ta nợ mình' : 'mình nợ'}</button>`;
@@ -340,7 +344,7 @@ V.cats = () => {
   h += `<button class="btn" data-a="catNew">＋ Thêm ${ty === 'exp' ? 'danh mục' : 'nguồn thu'}</button>`;
   return { top: topSm('Danh mục'), html: h, tab: false };
 };
-const COLORS = ['#f08a3c', '#e0574f', '#e35d8f', '#c45bd6', '#7b61c9', '#5e7ce2', '#4a90d9', '#3fb0c9', '#2f9e8f', '#3d9b6a', '#4caf7a', '#e6b422', '#e0a21e', '#a2845e', '#8d7b6e', '#9a8c82'];
+const COLORS = ['#a8c3a0', '#91cfc3', '#a8cde8', '#e9a5a5', '#ebd89c', '#c9b9e2', '#c5d8a4', '#eab89a', '#72ad91', '#638567', '#b7e4d3', '#9fb8dd', '#dcb6cc', '#e8b49b', '#c9b896', '#b8c4b9'];
 const CAT_EMO = ['🍜', '☕', '🛒', '🛵', '⛽', '🏠', '💡', '📱', '🛍️', '🎬', '🏸', '🏓', '💊', '👨‍👩‍👧', '🎁', '📚', '📉', '📦', '💼', '🤝', '🏆', '📈', '🧧', '💰', '🍺', '🐶', '👶', '✂️', '🚗', '✈️', '🧾', '💳'];
 V.catForm = () => {
   const F = S.F;
@@ -357,7 +361,7 @@ V.catForm = () => {
 V.tpls = () => {
   const sug = suggestTpl(6);
   let h = `<div class="card hint" style="font-size:13px"><div>⭐ <b>Ghim</b> tối đa 4 mẫu để hiện thành nút <b>Ghi 1 chạm</b> ở Tổng quan. Bấm nút đó là lưu luôn.</div></div>`;
-  h += `<div class="sec">Mẫu của bạn</div>` + (D.tpl.length ? `<div class="card list">${D.tpl.map(x => `<div class="tx">${emBox(catOf(x.cat))}<div class="t"><b>${esc(tplLabel(x))}</b><small>${esc(catOf(x.cat).name)} · ${walOf(x.wallet).name}${x.plan && planOf(x.plan) ? ' · ' + planOf(x.plan).icon : ''}</small></div><span class="amt-${x.type === 'inc' ? 'i' : 'e'}">${short(x.amt)}</span><button class="del" style="font-size:20px;color:${x.pin ? '#f0843f' : '#d8c3b3'}" data-a="tplPin" data-id="${x.id}">${x.pin ? '★' : '☆'}</button><button class="del" data-a="tplDel" data-id="${x.id}">✕</button></div>`).join('')}</div>` : empty('⚡', 'Chưa có mẫu. Khi thêm giao dịch, bấm <b>☆ Lưu mẫu</b>'));
+  h += `<div class="sec">Mẫu của bạn</div>` + (D.tpl.length ? `<div class="card list">${D.tpl.map(x => `<div class="tx">${emBox(catOf(x.cat))}<div class="t"><b>${esc(tplLabel(x))}</b><small>${esc(catOf(x.cat).name)} · ${walOf(x.wallet).name}${x.plan && planOf(x.plan) ? ' · ' + planOf(x.plan).icon : ''}</small></div><span class="amt-${x.type === 'inc' ? 'i' : 'e'}">${short(x.amt)}</span><button class="del" style="font-size:20px;color:${x.pin ? '#527a58' : '#9baa9d'}" data-a="tplPin" data-id="${x.id}">${x.pin ? '★' : '☆'}</button><button class="del" data-a="tplDel" data-id="${x.id}">✕</button></div>`).join('')}</div>` : empty('⚡', 'Chưa có mẫu. Khi thêm giao dịch, bấm <b>☆ Lưu mẫu</b>'));
   if (sug.length) h += `<div class="sec">💡 Gợi ý từ thói quen</div><div class="card list">${sug.map((x, i) => `<div class="tx">${emBox(catOf(x.cat))}<div class="t"><b>${esc(tplLabel(x))}</b><small>${esc(catOf(x.cat).name)} · ${walOf(x.wallet).name}</small></div><span class="amt-e">${short(x.amt)}</span><button class="chip" data-a="tplAddSug" data-i="${i}">＋ Ghim</button></div>`).join('')}</div>`;
   return { top: topSm('Nút 1 chạm & mẫu'), html: h, tab: false };
 };

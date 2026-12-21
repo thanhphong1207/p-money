@@ -1,10 +1,10 @@
 /* P MONEY: chạy offline. Đổi VERSION mỗi khi cập nhật app. */
-const VERSION = 'pmoney-v4';
+const VERSION = 'pmoney-v6';
 const FILES = [
-  './', './index.html', './styles.css?v=1', './manifest.webmanifest',
-  './js/util.js?v=1', './js/store.js?v=1', './js/parser.js?v=1', './js/charts.js?v=1',
-  './js/views.js?v=1', './js/views2.js?v=1', './js/views3.js?v=1', './js/app.js?v=1',
-  './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
+  './', './index.html', './styles.css?v=2', './manifest.webmanifest',
+  './js/util.js?v=2', './js/store.js?v=2', './js/parser.js?v=2', './js/charts.js?v=2',
+  './js/views.js?v=2', './js/views2.js?v=2', './js/views3.js?v=2', './js/app.js?v=2',
+  './icons/icon-180.png?v=2', './icons/icon-192.png?v=2', './icons/icon-512.png?v=2',
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
