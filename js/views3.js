@@ -19,6 +19,7 @@ V.stock = p => {
   const P = positions('stocks')[p.id]; if (!P) return V.stocks();
   let h = `<div class="card"><div class="row"><div><div class="mut sm">${esc(P.key)} · ${money(P.qty)} cp</div><div class="mid">${vnd(P.value)}</div></div><div style="text-align:right"><div class="mid ${P.pl >= 0 ? 'inc' : 'exp'}">${signed(P.pl)}</div><div class="xs ${P.pl >= 0 ? 'inc' : 'exp'}">${pctS(P.plPct)}</div></div></div></div>`;
   h += tiles([{ icon: '💵', label: 'Giá vốn TB', val: money(P.avg), sub: 'đã gồm phí', tone: 'orange' }, { icon: '🏷', label: 'Giá hiện tại', val: money(P.price), sub: P.pdate ? 'cập nhật ' + dm(P.pdate) : 'chưa có', tone: 'blue', act: 'data-a="go" data-v="prices"' }, { icon: '✅', label: 'Lãi đã chốt', val: shortS(P.realized), cls: P.realized >= 0 ? 'inc' : 'exp', sub: P.div ? 'cổ tức ' + short(P.div) : '', tone: 'green' }]);
+  h += plCard('stocks', P.key);
   const pr = (D.stocks.prices[P.key] || []).slice(-12);
   if (pr.length > 1) h += `<div class="card"><div class="sm b">📈 Giá đã cập nhật</div>${lineChart(pr.map(x => ({ label: dm(x.date), v: x.price })))}</div>`;
   h += `<div class="sec">Lịch sử <button data-a="stockNew" data-sym="${esc(P.key)}">＋ Giao dịch</button></div><div class="card list">${[...P.trades].reverse().map(x => tradeRow(x, 'stocks')).join('')}</div>`;
@@ -88,6 +89,7 @@ V.gold = () => {
   let h = `<div class="card"><div class="row"><div><div class="mut sm">Giá trị hiện tại</div><div class="mid">${vnd(val)}</div><div class="xs mut">${trimNum(sum(open, p => p.qty))} chỉ</div></div><div style="text-align:right"><div class="mut sm">Lãi tạm tính</div><div class="mid ${pl >= 0 ? 'inc' : 'exp'}">${signed(pl)}</div><div class="xs ${pl >= 0 ? 'inc' : 'exp'}">${pctS(pct(pl, cost))}</div></div></div></div>`;
   h += `<div class="sec">Đang giữ <button data-a="go" data-v="prices">🏷 Cập nhật giá</button></div>`;
   h += open.length ? `<div class="card list">${open.map(p => `<div class="tx"><div class="em" style="background:#fcf3d8">${/nhan/.test(norm(p.key)) ? '💍' : '🥇'}</div><div class="t"><b>${esc(p.key)} · ${trimNum(p.qty)} chỉ</b><small>Vốn ${short(p.avg)}/chỉ → ${short(p.price)}/chỉ${p.pdate ? ' · ' + dm(p.pdate) : ''}</small></div><div class="a">${short(p.value)}<div><span class="pill ${p.pl >= 0 ? '' : 'r'}">${p.pl >= 0 ? '+' : ''}${pctS(p.plPct)}</span></div></div></div>`).join('')}</div>` : empty('🪙', 'Chưa có vàng');
+  h += open.map(p => plCard('gold', p.key, (/nhan/.test(norm(p.key)) ? '💍 ' : '🥇 ') + esc(p.key))).join('');
   const tr = [...D.gold.trades].sort((a, b) => b.date.localeCompare(a.date));
   if (tr.length) h += `<div class="sec">Lịch sử mua bán</div><div class="card list">${tr.map(x => tradeRow(x, 'gold')).join('')}</div>`;
   h += `<button class="btn" data-a="goldNew">＋ Mua / Bán vàng</button>`;
@@ -135,25 +137,29 @@ V.cal = p => {
   const col = x => x === 0 ? '#dff3ee' : x <= th[0] ? '#e8f1e3' : x <= th[1] ? '#c3d9b6' : x <= th[2] ? '#a8c3a0' : x <= th[3] ? '#83a985' : '#527a58';
   const sel = S.calSel && S.calSel.startsWith(ym) ? S.calSel : (ym === curYM() ? t : null);
   let h = `<div class="mnav"><button data-a="calShift" data-ym="${addMonths(ym, -1)}">‹</button><b>${mLabel(ym)}</b><button data-a="calShift" data-ym="${addMonths(ym, 1)}" ${ym >= curYM() ? 'style="opacity:.25" disabled' : ''}>›</button></div>`;
+  /* ⑱ hạn trả nợ trong tháng */
+  const dues = D.debts.filter(x => x.due && ymOf(x.due) === ym && !debtDone(x)).sort((x, y) => x.due.localeCompare(y.due));
+  const mk = ds => { const ds2 = dues.filter(x => x.due === ds); return ds2.length ? `<span class="mk">${ds2.some(x => x.kind === 'borrow') ? '📕' : '🤝'}</span>` : ''; };
   let g = ''; const first = (parseD(a).getDay() + 6) % 7;
   for (let i = 0; i < first; i++) g += '<div></div>';
   let wk = 0, wi = 1, dow = first, weeks = [];
   for (let d = 1; d <= days; d++) {
     const ds = ym + '-' + pad(d), x = v[d - 1];
-    if (x == null) g += `<div class="c fut">${d}</div>`;
-    else g += `<button class="c ${ds === sel ? 'sel' : ''} ${ds === t ? 'td' : ''}" style="background:${col(x)};color:${x > th[2] && x > 0 ? '#fff' : '#34483c'}" data-a="calSel" data-d="${ds}">${d}<small>${x === 0 ? '✓' : short(x)}</small></button>`;
+    if (x == null) g += `<div class="c fut ${mk(ds) ? 'due' : ''}">${mk(ds)}${d}</div>`;
+    else g += `<button class="c ${ds === sel ? 'sel' : ''} ${ds === t ? 'td' : ''} ${mk(ds) ? 'due' : ''}" style="background:${col(x)};color:${x > th[2] && x > 0 ? '#fff' : '#34483c'}" data-a="calSel" data-d="${ds}">${mk(ds)}${d}<small>${x === 0 ? '✓' : short(x)}</small></button>`;
     if (x) wk += x;
     dow++;
     if (dow === 7 || d === days) { if (d === days && dow < 7) for (let k = dow; k < 7; k++) g += '<div></div>'; g += `<div class="w">${wk ? short(wk) : '–'}<small>Tuần ${wi}</small></div>`; weeks.push(wk); wk = 0; wi++; dow = 0; }
   }
   h += `<div class="card" style="padding:10px 8px"><div class="calh">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN', 'Tuần'].map(x => `<span>${x}</span>`).join('')}</div><div class="cal">${g}</div><div class="row xs mut" style="margin-top:9px;padding:0 4px"><span>Ít</span><span class="leg">${['#dff3ee', '#e8f1e3', '#c3d9b6', '#a8c3a0', '#83a985', '#527a58'].map(c => `<i style="background:${c}"></i>`).join('')}</span><span>Nhiều</span></div></div>`;
+  if (dues.length) h += `<div class="card list">${dues.map(x => { const n = daysBetween(t, x.due), me = x.kind === 'borrow'; return `<button class="tx" data-a="go" data-v="debt" data-id="${x.id}"><div class="em" style="background:${me ? 'var(--exp-soft)' : '#efeaf7'}">${me ? '📕' : '🤝'}</div><div class="t"><b>${me ? 'Hạn trả ' : 'Hạn đòi '}${esc(x.person)}</b><small>${dm(x.due)} · ${me ? 'mình nợ' : 'người ta nợ mình'}</small></div><div style="text-align:right"><b class="${me ? 'exp' : 'inc'}">${short(debtLeft(x))}</b><div><span class="pill ${n < 0 ? 'r' : n <= 7 ? 'o' : 'g'}">${n < 0 ? 'quá ' + (-n) + ' ngày' : n === 0 ? 'hôm nay' : 'còn ' + n + ' ngày'}</span></div></div></button>`; }).join('')}</div>`;
   const past = v.map((x, i) => [x, i]).filter(([x]) => x != null);
   if (past.length) {
     const mx = past.reduce((m, c) => c[0] > m[0] ? c : m, [-1, 0]);
     const low = past.filter(([x]) => x < 200000).length, wmax = Math.max(...weeks), wIdx = weeks.indexOf(wmax);
     h += tiles([{ icon: '🔥', label: 'Ngày chi nhiều nhất', val: mx[0] > 0 ? pad(mx[1] + 1) + '/' + ym.slice(5) : '—', sub: short(mx[0]), tone: 'red' }, { icon: '🧘', label: 'Ngày chi dưới 200k', val: low + ' ngày', sub: 'giỏi lắm 👏', tone: 'green' }, { icon: '📅', label: 'Tuần chi nhiều nhất', val: wmax > 0 ? 'Tuần ' + (wIdx + 1) : '—', sub: short(wmax), tone: 'orange' }]);
   }
-  if (sel) { const dl = sortTx(D.txns.filter(x => x.date === sel)); h += groupedList(dl.length ? dl : []); if (!dl.length) h = h.replace(empty('🧾', 'Chưa có giao dịch nào'), `<div class="day"><span class="d">${dayLabel(sel)}</span></div>` + empty('🧘', 'Ngày này không chi gì')); }
+  if (sel) { const dl = sortTx(D.txns.filter(x => x.date === sel)); h += `<button class="btn ghost" style="margin-top:4px" data-a="add" data-date="${sel}">＋ Thêm khoản cho ${sel === t ? 'hôm nay' : 'ngày ' + dm(sel)}</button>`; h += dl.length ? groupedList(dl) : `<div class="day"><span class="d">${dayLabel(sel)}</span></div>` + empty('🧘', 'Ngày này không chi gì'); }
   return { top: topSm('Lịch chi tiêu'), html: h, tab: false };
 };
 
@@ -182,7 +188,10 @@ V.summary = p => {
   const topI = Object.entries(byCat(list, 'inc')).sort((x, y) => y[1] - x[1])[0];
   if (topI) hl.push({ icon: catOf(topI[0]).icon, label: 'Thu chính', val: esc(catOf(topI[0]).name), sub: short(topI[1]) + ' · ' + pct0(pct(topI[1], s.inc)), tone: 'orange' });
   const stPL = netWorth().stPL; if (D.stocks.trades.length) hl.push({ icon: '📈', label: 'Cổ phiếu', val: shortS(stPL), cls: stPL >= 0 ? 'inc' : 'exp', sub: 'lãi tạm tính', tone: 'purple' });
+  const ly = lastYearTile(ym); if (ly) hl.unshift(ly);
   h += `<div class="sec">🏅 Điểm nổi bật</div>` + tiles(hl.slice(0, 6));
+  h += goalAskCard(ym, saved);
+  h += `<button class="btn ghost" data-a="sumImg" data-ym="${ym}">📷 Lưu tổng kết thành ảnh</button>`;
   h += `<div class="grid2"><button class="btn ghost" style="margin-top:4px" data-a="sumDetail" data-ym="${ym}">Xem chi tiết</button><button class="btn" style="margin-top:4px" data-a="sumClose" data-ym="${ym}">Tuyệt, đóng</button></div>`;
   return { top: topSm('Tổng kết'), html: h, tab: false };
 };
@@ -258,3 +267,103 @@ V.setup = () => {
   }
   return { top: st ? topSm('Thiết lập ban đầu', { leftAct: 'setupBack', left: '‹ Lùi' }) : '', html: h, tab: false };
 };
+
+/* ---------- ⑬ so với cùng kỳ năm trước ---------- */
+function lastYearTile(ym) {
+  const py = addMonths(ym, -12), [a, b] = monthRange(py);
+  const pl = txIn(a, b); if (!pl.length) return null;
+  const pe = sums(pl).exp, e = sums(txIn(...monthRange(ym))).exp; if (!pe) return null;
+  const d = pct(e - pe, pe);
+  return { icon: '🗓', label: 'So với cùng kỳ năm trước', val: (d >= 0 ? '▲ ' : '▼ ') + pct0(Math.abs(d)), cls: d > 0 ? 'exp' : 'inc', sub: mShort(py) + '/' + py.slice(0, 4) + ' chi ' + short(pe), tone: d > 0 ? 'red' : 'green' };
+}
+/* ---------- ⑫ góp tiền dư vào mục tiêu ---------- */
+function goalAskCard(ym, saved) {
+  const ask = D.settings.goalAsk || {};
+  const g = D.goals.find(x => x.saved < x.target);
+  if (saved <= 0 || !g || ask[ym]) return '';
+  const need = g.target - g.saved, all = Math.min(saved, need);
+  const ch = [1e6, 2e6].filter(v => v < all).map(v => `<button class="chip" data-a="sumGoal" data-id="${g.id}" data-ym="${ym}" data-v="${v}">Góp ${short(v)}</button>`).join('');
+  return `<div class="card" style="background:var(--inc-soft)"><div class="row sm"><b>🐷 Góp tiền dư vào mục tiêu?</b></div><div class="xs mut" style="margin:4px 0 8px">${mLabel(ym)} dư <b class="inc">${short(saved)}</b> · ${g.icon} ${esc(g.name)} còn thiếu ${short(need)}</div><div class="chips">${ch}<button class="chip on" data-a="sumGoal" data-id="${g.id}" data-ym="${ym}" data-v="${all}">Góp hết ${short(all)}</button><button class="chip ghost" data-a="sumGoalLater" data-ym="${ym}">Để sau</button></div></div>`;
+}
+
+/* ---------- ④ TỔNG KẾT NĂM ---------- */
+function yearData(y) {
+  const a = y + '-01-01', b = y + '-12-31', list = txIn(a, b), s = sums(list);
+  const months = []; for (let i = 1; i <= 12; i++) { const m = y + '-' + pad(i), x = sums(txIn(...monthRange(m))); months.push({ m, inc: x.inc, exp: x.exp }); }
+  const used = months.filter(x => x.exp > 0);
+  const hi = used.reduce((p, c) => !p || c.exp > p.exp ? c : p, null), lo = used.reduce((p, c) => !p || c.exp < p.exp ? c : p, null);
+  const bc = Object.entries(byCat(list)).sort((x, y2) => y2[1] - x[1]);
+  const ic = Object.entries(byCat(list, 'inc')).sort((x, y2) => y2[1] - x[1])[0];
+  const cf = list.filter(t => t.type === 'exp' && t.cat === 'c_cafe');
+  const pls = D.plans.map(p => ({ p, v: sum(list.filter(t => t.type === 'exp' && t.plan === p.id), t => t.amt) })).filter(x => x.v > 0).sort((x, y2) => y2.v - x.v);
+  return { y, s, saved: s.inc - s.exp, months, hi, lo, bc, ic, cf, topPlan: pls[0], n: list.length };
+}
+V.yearSum = p => {
+  const y = p.id || String(+today().slice(0, 4) - 1), Y = yearData(y);
+  if (!Y.n) return { top: topSm('Tổng kết năm'), html: empty('📅', 'Năm ' + y + ' chưa có giao dịch nào'), tab: false };
+  let h = `<div class="card hero center" style="padding:20px 14px"><div style="font-size:36px">🎊</div><div class="xs">Tổng kết năm</div><div style="font-size:27px;font-weight:800">${y}</div><div class="xs" style="margin-top:5px">${Y.saved >= 0 ? 'Cả năm bạn tiết kiệm được' : 'Cả năm chi vượt thu'}</div><div class="big">${vnd(Math.abs(Y.saved))}</div>${Y.s.inc ? `<span class="pillw">${pct0(pct(Y.saved, Y.s.inc))} thu nhập</span>` : ''}</div>`;
+  h += `<div class="grid3 mb">${kpi('Thu cả năm', short(Y.s.inc), 'k-inc')}${kpi('Chi cả năm', short(Y.s.exp), 'k-exp')}${kpi('TB chi/tháng', short(Y.s.exp / Math.max(1, Y.months.filter(m => m.exp || m.inc).length)), 'k-net')}</div>`;
+  h += `<div class="card"><div class="row sm"><b>📈 Thu / Chi 12 tháng</b><span class="xs"><span class="inc">■</span> Thu <span class="exp">■</span> Chi</span></div>${bars2(Y.months.map((m, i) => ({ label: String(i + 1), a: m.inc, b: m.exp, on: m === Y.hi })))}</div>`;
+  const tl = [];
+  if (Y.hi) tl.push({ icon: '🔥', label: 'Tháng chi nhiều nhất', val: mShort(Y.hi.m), sub: short(Y.hi.exp), tone: 'red', act: `data-a="go" data-v="summary" data-ym="${Y.hi.m}"` });
+  if (Y.lo && Y.lo !== Y.hi) tl.push({ icon: '🧘', label: 'Tháng chi ít nhất', val: mShort(Y.lo.m), sub: short(Y.lo.exp), tone: 'green', act: `data-a="go" data-v="summary" data-ym="${Y.lo.m}"` });
+  if (Y.bc[0]) tl.push({ icon: catOf(Y.bc[0][0]).icon, label: 'Danh mục lớn nhất', val: esc(catOf(Y.bc[0][0]).name), sub: short(Y.bc[0][1]) + ' · ' + pct0(pct(Y.bc[0][1], Y.s.exp)), tone: 'orange' });
+  if (Y.cf.length) tl.push({ icon: '☕', label: 'Cà phê cả năm', val: Y.cf.length + ' ly', sub: short(sum(Y.cf, t => t.amt)), tone: 'brown' });
+  if (Y.topPlan) tl.push({ icon: Y.topPlan.p.icon, label: 'Dự định chi nhiều nhất', val: esc(Y.topPlan.p.name), sub: short(Y.topPlan.v), tone: 'purple' });
+  if (Y.ic) tl.push({ icon: catOf(Y.ic[0]).icon, label: 'Thu chính', val: esc(catOf(Y.ic[0]).name), sub: pct0(pct(Y.ic[1], Y.s.inc)) + ' tổng thu', tone: 'blue' });
+  h += `<div class="sec">🏅 Điểm nổi bật</div>` + tiles(tl);
+  if (Y.bc.length) h += `<div class="sec">🗂 Top 5 danh mục</div><div class="card">${rankBars(Y.bc.slice(0, 5).map(([c, v]) => ({ icon: catOf(c).icon, label: catOf(c).name, v })))}</div>`;
+  h += `<button class="btn" data-a="sumImg" data-y="${y}">📷 Lưu tổng kết năm thành ảnh</button>`;
+  return { top: topSm('Tổng kết năm'), html: h, tab: false };
+};
+
+/* ---------- ⑤ vẽ tổng kết thành ảnh (canvas) ---------- */
+function summaryCard(o) {
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const C = { bg: css('--bg') || '#f3f8f2', card: '#ffffff', acc: css('--accent') || '#527a58', soft: css('--accent-soft') || '#e8f1e3', text: css('--text') || '#34483c', title: css('--title') || '#1f4935', mut: css('--muted') || '#566b5b', inc: css('--inc') || '#28734d', exp: css('--exp') || '#ad4545' };
+  const W = 1080, H = 1440, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const x = cv.getContext('2d'), F = (w, s) => `${w} ${s}px -apple-system, "SF Pro Display", "Segoe UI", Roboto, sans-serif`;
+  const rr = (X, Y, w, h, r, fill) => { x.beginPath(); x.roundRect ? x.roundRect(X, Y, w, h, r) : x.rect(X, Y, w, h); x.fillStyle = fill; x.fill(); };
+  const T = (s, X, Y, font, col, al = 'left') => { x.font = font; x.fillStyle = col; x.textAlign = al; x.fillText(s, X, Y); };
+  x.fillStyle = C.bg; x.fillRect(0, 0, W, H);
+  rr(60, 60, W - 120, 420, 48, C.acc);
+  T(o.kicker, W / 2, 150, F(600, 38), 'rgba(255,255,255,.85)', 'center');
+  T(o.title, W / 2, 222, F(800, 64), '#fff', 'center');
+  T(o.bigLabel, W / 2, 300, F(500, 34), 'rgba(255,255,255,.85)', 'center');
+  T(o.big, W / 2, 400, F(800, 96), '#fff', 'center');
+  const kw = (W - 120 - 40) / 3;
+  o.kpis.forEach(([l, v, c], i) => { const X = 60 + i * (kw + 20); rr(X, 510, kw, 160, 32, C.card); T(l, X + kw / 2, 568, F(600, 30), C.mut, 'center'); T(v, X + kw / 2, 635, F(800, 50), c, 'center'); });
+  rr(60, 700, W - 120, 420, 40, C.card);
+  T(o.barsTitle, 100, 770, F(700, 36), C.title);
+  const R = o.bars, mx = Math.max(1, ...R.map(r => r.v));
+  if (o.vertical) {
+    const gw = (W - 200) / R.length, bw = gw * .6;
+    R.forEach((r, i) => { const h = 260 * r.v / mx, X = 100 + i * gw + (gw - bw) / 2; rr(X, 1060 - Math.max(h, 6), bw, Math.max(h, 6), 12, r.on ? C.acc : C.soft); T(r.label, X + bw / 2, 1100, F(600, 26), C.mut, 'center'); });
+  } else {
+    R.slice(0, 5).forEach((r, i) => { const Y = 810 + i * 60; T(r.label, 100, Y + 32, F(600, 32), C.text); rr(430, Y + 6, 400 * r.v / mx + 8, 34, 17, i ? C.soft : C.acc); T(short(r.v), W - 100, Y + 32, F(700, 32), C.exp, 'right'); });
+  }
+  o.lines.slice(0, 4).forEach(([l, v], i) => { const X = 60 + (i % 2) * ((W - 140) / 2 + 20), Y = 1150 + Math.floor(i / 2) * 120, w = (W - 140) / 2; rr(X, Y, w, 100, 30, C.card); T(l, X + 30, Y + 42, F(600, 28), C.mut); T(v, X + 30, Y + 82, F(800, 34), C.title); });
+  T('P MONEY', W / 2, H - 22, F(700, 26), C.mut, 'center');
+  return cv;
+}
+function summaryImage(ym, y) {
+  if (y) {
+    const Y = yearData(y);
+    return summaryCard({ kicker: 'Tổng kết năm', title: y, bigLabel: Y.saved >= 0 ? 'Tiết kiệm được' : 'Chi vượt thu', big: vnd(Math.abs(Y.saved)), kpis: [['Thu', short(Y.s.inc), '#28734d'], ['Chi', short(Y.s.exp), '#ad4545'], ['Tiết kiệm', Y.s.inc ? pct0(pct(Y.saved, Y.s.inc)) : '—', '#1f4935']], barsTitle: 'Chi từng tháng', vertical: true, bars: Y.months.map((m, i) => ({ label: String(i + 1), v: m.exp, on: m === Y.hi })), lines: [Y.hi && ['Tháng chi nhiều nhất', mShort(Y.hi.m) + ' · ' + short(Y.hi.exp)], Y.bc[0] && ['Danh mục lớn nhất', catOf(Y.bc[0][0]).icon + ' ' + catOf(Y.bc[0][0]).name], Y.cf.length && ['Cà phê cả năm', '☕ ' + Y.cf.length + ' ly'], Y.topPlan && ['Dự định', Y.topPlan.p.icon + ' ' + Y.topPlan.p.name + ' · ' + short(Y.topPlan.v)]].filter(Boolean) });
+  }
+  const [a, b] = monthRange(ym), list = txIn(a, b), s = sums(list), sv = s.inc - s.exp;
+  const bc = Object.entries(byCat(list)).sort((p, q) => q[1] - p[1]);
+  let nz = 0; for (let d = a; d <= b; d = addDays(d, 1)) if (!list.some(t => t.type === 'exp' && t.date === d)) nz++;
+  const B = budgetFor(ym).total;
+  return summaryCard({ kicker: 'Tổng kết', title: mLabel(ym), bigLabel: sv >= 0 ? 'Tiết kiệm được' : 'Chi vượt thu', big: vnd(Math.abs(sv)), kpis: [['Thu', short(s.inc), '#28734d'], ['Chi', short(s.exp), '#ad4545'], ['Tiết kiệm', s.inc ? pct0(pct(sv, s.inc)) : '—', '#1f4935']], barsTitle: 'Top danh mục chi', bars: bc.map(([c, v]) => ({ label: catOf(c).icon + ' ' + catOf(c).name, v })), lines: [B && ['Ngân sách', pct0(pct(s.exp, B)) + ' · ' + (s.exp <= B ? 'còn dư ' + short(B - s.exp) : 'vượt ' + short(s.exp - B))], ['Ngày không chi', '🧘 ' + nz + ' ngày'], bc[0] && ['Chi nhiều nhất', catOf(bc[0][0]).name], list.some(t => t.cat === 'c_cafe') && ['Cà phê', '☕ ' + list.filter(t => t.cat === 'c_cafe').length + ' lần']].filter(Boolean) });
+}
+
+/* ---------- ⑰ lãi/lỗ theo thời gian ---------- */
+function plCard(kind, key, title) {
+  const se = plSeries(kind, key).slice(-24);
+  if (se.length < 2) return '';
+  const hi = se.reduce((m, c) => c.pl > m.pl ? c : m), lo = se.reduce((m, c) => c.pl < m.pl ? c : m);
+  let h = `<div class="card"><div class="row sm"><b>📊 Lãi/lỗ theo thời gian${title ? ' · ' + title : ''}</b><span class="xs"><span class="inc">■</span> lãi <span class="exp">■</span> lỗ</span></div>${plChart(se.map(x => ({ label: dm(x.date), v: x.pl })))}</div>`;
+  h += tiles([{ icon: '🚀', label: 'Lãi cao nhất', val: hi.pl > 0 ? shortS(hi.pl) : '—', cls: 'inc', sub: hi.pl > 0 ? 'ngày ' + dm(hi.date) : 'chưa lãi lần nào', tone: 'green' }, { icon: '🕳', label: 'Lỗ sâu nhất', val: lo.pl < 0 ? shortS(lo.pl) : '—', cls: 'exp', sub: lo.pl < 0 ? 'ngày ' + dm(lo.date) : 'chưa lỗ lần nào 👏', tone: 'red' }, { icon: '🏷', label: 'Số lần cập nhật giá', val: se.length + ' lần', sub: 'từ ' + dm(se[0].date), tone: 'blue' }]);
+  return h;
+}

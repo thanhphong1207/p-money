@@ -74,11 +74,31 @@ function lineChart(pts) {
   const line = xy.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
   let s = `<path d="M${xy[0].join(',')} L${line} L${xy[xy.length - 1][0]},${H - 16} L${xy[0][0]},${H - 16}Z" fill="#8dceaa44"/><polyline points="${line}" fill="none" stroke="#638567" stroke-width="2.2" stroke-linejoin="round"/>`;
   const step = Math.ceil(pts.length / 6);
-  pts.forEach((p, i) => { if (i % step === 0 || i === pts.length - 1) s += `<text x="${xy[i][0]}" y="${H - 3}" font-size="9" text-anchor="middle" fill="#566b5b">${p.label}</text>`; });
+  pts.forEach((p, i) => { if (i % step === 0 || i === pts.length - 1) s += `<text x="${xy[i][0]}" y="${H - 3}" font-size="9" text-anchor="${i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}" fill="#566b5b">${p.label}</text>`; });
   return `<svg viewBox="0 0 ${W} ${H}" width="100%">${s}</svg>`;
 }
 /* thanh xếp hạng */
 function rankBars(rows, opt = {}) {
   const max = Math.max(1, ...rows.map(r => r.v));
   return `<div class="top5">${rows.map((r, i) => `<button class="tr" ${r.act || ''}>${opt.rank !== false ? `<span class="rk ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</span>` : ''}${r.icon ? `<span class="te">${r.icon}</span>` : ''}${r.wl ? `<span class="wl">${r.wl}</span>` : ''}<div class="tb ${opt.cls || ''}"><i style="width:${Math.max(3, r.v / max * 100)}%"></i><span>${esc(r.label || '')}</span></div><b class="${opt.amtCls || 'exp'}">${short(r.v)}</b></button>`).join('')}</div>`;
+}
+
+/* ⑰ lãi/lỗ theo thời gian: vùng xanh = lãi, vùng đỏ = lỗ */
+let plId = 0;
+function plChart(pts) {
+  const W = 320, H = 120, pb = 16, top = 8;
+  if (pts.length < 2) return '';
+  const vs = pts.map(p => p.v), mn = Math.min(0, ...vs), mx = Math.max(0, ...vs), rg = (mx - mn) || 1;
+  const Y = v => top + (H - pb - top) * (1 - (v - mn) / rg), y0 = Y(0);
+  const xy = pts.map((p, i) => [6 + i * (W - 12) / (pts.length - 1), Y(p.v)]);
+  const line = xy.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
+  const area = `M${xy[0][0].toFixed(1)},${y0.toFixed(1)} L${line} L${xy[xy.length - 1][0].toFixed(1)},${y0.toFixed(1)}Z`;
+  const id = 'pl' + (++plId);
+  let s = `<defs><clipPath id="${id}u"><rect x="0" y="0" width="${W}" height="${y0}"/></clipPath><clipPath id="${id}d"><rect x="0" y="${y0}" width="${W}" height="${H}"/></clipPath></defs>`;
+  s += `<path d="${area}" clip-path="url(#${id}u)" style="fill:var(--inc);opacity:.22"/><path d="${area}" clip-path="url(#${id}d)" style="fill:var(--exp);opacity:.22"/>`;
+  s += `<polyline points="${line}" fill="none" clip-path="url(#${id}u)" style="stroke:var(--inc)" stroke-width="2.2" stroke-linejoin="round"/><polyline points="${line}" fill="none" clip-path="url(#${id}d)" style="stroke:var(--exp)" stroke-width="2.2" stroke-linejoin="round"/>`;
+  s += `<line x1="0" x2="${W}" y1="${y0}" y2="${y0}" stroke="#a8c3a0" stroke-dasharray="3 3"/><text x="${W - 2}" y="${y0 - 3}" font-size="9" text-anchor="end" fill="#566b5b">hoà vốn</text>`;
+  const step = Math.ceil(pts.length / 6);
+  pts.forEach((p, i) => { if (i % step === 0 || i === pts.length - 1) s += `<text x="${xy[i][0]}" y="${H - 3}" font-size="9" text-anchor="${i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}" fill="#566b5b">${p.label}</text>`; });
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%">${s}</svg>`;
 }

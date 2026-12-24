@@ -1,6 +1,10 @@
 'use strict';
 /* ---------- dữ liệu & tính toán ---------- */
 const KEY = 'pmoney_v1';
+/* phiên bản app: mỗi lần cập nhật thì tăng số và ghi "Có gì mới" */
+const APP_VERSION = '1.8';
+const WHATS_NEW = ['Ghi chú Ăn sáng · Ăn trưa · Ăn tối', 'Ghi thu 1 chạm, nút "Lương về rồi"', 'Cảnh báo sớm danh mục sắp hết ngân sách', 'Bấm giữ giao dịch: ghi lại, chọn nhiều, sửa hàng loạt', 'Tìm theo số tiền: "trên 500k tháng này"', 'Thùng rác 30 ngày', 'Tổng kết năm, lưu tổng kết thành ảnh', 'Lịch: thêm khoản theo ngày, hạn trả nợ', 'Biểu đồ lãi/lỗ theo thời gian'];
+const TRASH_DAYS = 30;
 
 const DEF_CATS = [
   ['c_an', 'Ăn uống', '🍜', '#eab89a', 'exp'], ['c_cafe', 'Cà phê', '☕', '#c9b896', 'exp'],
@@ -25,7 +29,7 @@ function defaults() {
     txns: [], plans: [], budget: { total: 0, cats: {} }, budgets: {}, recur: [], goals: [], debts: [],
     stocks: { trades: [], prices: {} },
     gold: { trades: [], kinds: ['SJC', 'Nhẫn 9999', 'Trang sức'], prices: {} },
-    tpl: [], fixed: [], learn: { notes: {}, kw: {}, persons: {}, amts: {} },
+    trash: [], tpl: [], fixed: [], learn: { notes: {}, kw: {}, persons: {}, amts: {} },
     settings: { fee: 0, tax: 0, lastBackup: null, lastSummary: null, lastWallet: 'cash' },
     nwHist: {},
   };
@@ -33,8 +37,8 @@ function defaults() {
 
 let D;
 function load() {
-  let d = null;
-  try { const r = localStorage.getItem(KEY); if (r) d = JSON.parse(r); } catch (e) { }
+  let d = null, raw = null;
+  try { raw = localStorage.getItem(KEY); if (raw) d = JSON.parse(raw); } catch (e) { }
   const base = defaults();
   if (!d) return base;
   for (const k in base) if (d[k] === undefined) d[k] = base[k];
@@ -42,11 +46,19 @@ function load() {
   for (const k in base.learn) if (d.learn[k] === undefined) d.learn[k] = base.learn[k];
   for (const c of DEF_CATS) if (!d.cats.some(x => x.id === c.id)) d.cats.push({ ...c });
   /* bảng màu Matcha: đổi màu các danh mục mặc định còn giữ màu cũ */
-  const OLDC = ['#f08a3c','#a2845e','#4caf7a','#427ba4','#5b7bd5','#7b61c9','#e6b422','#3fb0c9','#c45bd6','#e35d8f','#2fa36b','#e25b5b','#d98a4e','#d9534f','#5e7ce2','#4a7fc9','#8d7b6e','#9a8c82','#28734d','#2f9e8f','#e0a21e','#ad4545'];
+  const OLDC = ['#4a90d9','#3d9b6a','#e0574f','#f08a3c','#a2845e','#4caf7a','#427ba4','#5b7bd5','#7b61c9','#e6b422','#3fb0c9','#c45bd6','#e35d8f','#2fa36b','#e25b5b','#d98a4e','#d9534f','#5e7ce2','#4a7fc9','#8d7b6e','#9a8c82','#28734d','#2f9e8f','#e0a21e','#ad4545'];
   for (const c of d.cats) { const dc = DEF_CATS.find(x => x.id === c.id); if (dc && OLDC.includes(String(c.color).toLowerCase())) c.color = dc.color; }
   /* ngân sách theo tháng: chuyển ngân sách chung cũ thành ngân sách của tháng hiện tại */
   if (!Object.keys(d.budgets).length && d.budget && (d.budget.total || Object.keys(d.budget.cats || {}).length)) d.budgets[curYM()] = { total: d.budget.total || 0, cats: { ...(d.budget.cats || {}) } };
   for (const p of d.plans) if (p.kind === 'monthly' && !p.budgets) p.budgets = p.budget ? { [curYM()]: p.budget } : {};
+  /* bản mới: giữ lại một bản sao dữ liệu TRƯỚC khi cập nhật để sao lưu được */
+  if (d.settings.appVer !== APP_VERSION) {
+    if (raw && d.setup) { try { localStorage.setItem(KEY + '_truoc_cap_nhat', raw); } catch (e) { } d.settings.newVersionFrom = d.settings.appVer || 'cũ'; }
+    d.settings.appVer = APP_VERSION;
+  }
+  /* thùng rác: tự xoá hẳn sau 30 ngày */
+  const lim = addDays(today(), -TRASH_DAYS);
+  d.trash = (d.trash || []).filter(x => x.at > lim);
   return d;
 }
 function save() {
@@ -225,10 +237,14 @@ function processRecur() {
 }
 
 /* ---------- học thói quen ---------- */
+/* ① bữa ăn: ghi chú dạng "Ăn sáng · Phở" */
+const MEALS = [['Ăn sáng', '🌅'], ['Ăn trưa', '🌞'], ['Ăn tối', '🌙']];
+const MEAL_RE = /^(Ăn sáng|Ăn trưa|Ăn tối)(?:\s*·\s*|$)/;
+function splitMeal(note) { const m = (note || '').match(MEAL_RE); return m ? { meal: m[1], note: note.slice(m[0].length).trim() } : { meal: '', note: note || '' }; }
 function learnTx(t) {
   const L = D.learn;
-  if (t.note) {
-    const nn = t.note.trim();
+  const nn = splitMeal(t.note).note.trim();
+  if (nn) {
     const m = L.notes[t.cat] || (L.notes[t.cat] = {});
     m[nn] = (m[nn] || 0) + 1;
     const k = normWords(nn).split(' ').slice(0, 3).join(' ');
@@ -237,6 +253,36 @@ function learnTx(t) {
   if (t.person) L.persons[t.person] = (L.persons[t.person] || 0) + 1;
 }
 const topKeys = (m, n) => Object.entries(m || {}).sort((a, b) => b[1] - a[1]).slice(0, n).map(x => x[0]);
+
+/* ---------- thùng rác ---------- */
+function trashTx(ids) {
+  const set = new Set(ids), out = D.txns.filter(t => set.has(t.id) && !t.link);
+  D.txns = D.txns.filter(t => !out.includes(t));
+  for (const t of out) D.trash.push({ t, at: today() });
+  return out;
+}
+function restoreTx(ids) {
+  const set = new Set(ids), back = D.trash.filter(x => set.has(x.t.id));
+  D.trash = D.trash.filter(x => !back.includes(x));
+  for (const x of back) D.txns.push(x.t);
+  return back.length;
+}
+
+/* ---------- lãi/lỗ theo thời gian (theo các lần cập nhật giá) ---------- */
+function plSeries(kind, key) {
+  const tr = D[kind].trades.filter(x => (kind === 'stocks' ? x.sym : x.kind) === key).sort((a, b) => a.date.localeCompare(b.date) || (a.ts || 0) - (b.ts || 0));
+  const prices = (D[kind].prices[key] || []).slice().sort((a, b) => a.date.localeCompare(b.date));
+  return prices.map(pr => {
+    let qty = 0, cost = 0;
+    for (const x of tr) {
+      if (x.date > pr.date) break;
+      if (x.side === 'buy') { qty += x.qty; cost += x.qty * x.price + (x.fee || 0); }
+      else if (x.side === 'sell') { const avg = qty ? cost / qty : 0, q = Math.min(x.qty, qty); cost -= avg * q; qty -= q; }
+      else if (x.side === 'divs') qty += x.qty;
+    }
+    return { date: pr.date, pl: qty * pr.price - cost, qty };
+  }).filter(p => p.qty > 0);
+}
 
 /* ---------- chi phí cố định theo kỳ lương ---------- */
 /* Kỳ mới bắt đầu khi có khoản thu "Lương" cách đợt trước ≥ 15 ngày */

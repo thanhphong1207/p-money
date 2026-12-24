@@ -1,5 +1,5 @@
 /* P MONEY: chạy offline. Đổi VERSION mỗi khi cập nhật app. */
-const VERSION = 'pmoney-v6';
+const VERSION = 'pmoney-v8';
 const FILES = [
   './', './index.html', './styles.css?v=2', './manifest.webmanifest',
   './js/util.js?v=2', './js/store.js?v=2', './js/parser.js?v=2', './js/charts.js?v=2',

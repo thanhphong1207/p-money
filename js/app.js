@@ -4,6 +4,7 @@ const cur = () => S.stack[S.stack.length - 1];
 let lastKey = '';
 function render(keepScroll) {
   const { v, p } = cur();
+  if (v !== 'txns') S.bulk = null;
   const key = v + JSON.stringify(p);
   const y = keepScroll || key === lastKey ? window.scrollY : 0;
   let out;
@@ -55,7 +56,8 @@ function newTxForm(extra = {}) {
 }
 function openTx(id) {
   const t = D.txns.find(x => x.id === id); if (!t) return;
-  S.F = { mode: 'edit', id, type: t.type, amt: t.amt, cat: t.cat, wallet: t.wallet, to: t.to || (t.wallet === 'cash' ? 'bank' : 'cash'), date: t.date, note: t.note || '', plan: t.plan || '', person: t.person || '', link: t.link };
+  const sm = t.cat === 'c_an' ? splitMeal(t.note) : { meal: '', note: t.note || '' };
+  S.F = { mode: 'edit', id, type: t.type, amt: t.amt, cat: t.cat, wallet: t.wallet, to: t.to || (t.wallet === 'cash' ? 'bank' : 'cash'), date: t.date, note: sm.note, meal: sm.meal, plan: t.plan || '', person: t.person || '', link: t.link };
   go('add');
 }
 function addTxRecord(r) {
@@ -64,6 +66,33 @@ function addTxRecord(r) {
   if (r.debt) t.debt = r.debt;
   D.txns.push(t); learnTx(t); D.settings.lastWallet = t.wallet;
   return t;
+}
+/* ① ghép bữa ăn vào ghi chú */
+const fullNote = F => [F.type === 'exp' && F.cat === 'c_an' ? F.meal : '', (F.note || '').trim()].filter(Boolean).join(' · ');
+/* ⑧ cảnh báo bấm trùng: cùng số tiền, danh mục, ghi chú trong 2 phút */
+function isDup(r) { const n = (r.note || '').trim(), now = Date.now(); const dt = r.date || today(); return D.txns.some(t => t.date === dt && t.type === r.type && t.amt === r.amt && (t.cat || '') === (r.type === 'tr' ? '' : r.cat || '') && (t.note || '') === n && now - (t.ts || 0) < 120000); }
+function dupGuard(rs, fn) {
+  const r = rs.find(isDup); if (!r) return fn();
+  S.dupFn = fn;
+  openSheet(`<div class="center" style="font-size:44px">🤔</div><h3>Có phải bấm nhầm 2 lần?</h3><div class="center mut" style="margin-bottom:12px">Vừa ghi <b>${r.type === 'tr' ? '⇄ Chuyển ví' : catOf(r.cat).icon + ' ' + esc((r.note || '').trim() || catOf(r.cat).name)} ${money(r.amt)}</b> chưa tới 2 phút trước.</div><button class="btn" data-a="dupNo">✓ Không ghi nữa</button><button class="btn ghost" data-a="dupYes">Vẫn ghi thêm khoản thứ 2</button>`);
+}
+/* ⑦ bấm giữ giao dịch */
+function txMenu(id) {
+  const t = D.txns.find(x => x.id === id); if (!t) return;
+  const c = t.type === 'tr' ? { icon: '⇄', name: 'Chuyển ví' } : catOf(t.cat);
+  openSheet(`<h3>${c.icon} ${esc(t.note || c.name)} · ${money(t.amt)}</h3><div class="center xs mut" style="margin-bottom:10px">${dayLabel(t.date)} · ${walOf(t.wallet).name}</div>
+   <div class="card list menu">${t.link ? '' : `<button class="tx" data-a="repeatTx" data-id="${id}"><div class="em" style="background:var(--inc-soft)">🔁</div><div class="t"><b>Ghi lại khoản này hôm nay</b><small>Cùng số tiền, danh mục, ví</small></div></button>`}
+   <button class="tx" data-a="lpEdit" data-id="${id}"><div class="em" style="background:#e6f1f9">✎</div><div class="t"><b>Sửa</b></div></button>
+   ${t.link ? '' : `<button class="tx" data-a="bulkStart" data-id="${id}"><div class="em" style="background:#e8f1e3">☑️</div><div class="t"><b>Chọn nhiều</b><small>Đổi danh mục, dự định, ví hoặc xoá cùng lúc</small></div></button>
+   <button class="tx" data-a="trashOne" data-id="${id}"><div class="em" style="background:var(--exp-soft)">🗑</div><div class="t"><b class="exp">Xoá</b><small>Vào thùng rác ${TRASH_DAYS} ngày</small></div></button>`}</div>`);
+}
+/* ⑯ sửa hàng loạt: lưu bản cũ để hoàn tác */
+function bulkApply(fn, msg) {
+  const sel = D.txns.filter(t => S.bulk.ids.includes(t.id) && !t.link), old = sel.map(t => JSON.stringify(t));
+  let n = 0; for (const t of sel) if (fn(t) !== false) n++;
+  closeSheet();
+  if (!n) return toast('Không có khoản nào đổi được');
+  commit(msg(n), () => { for (const s of old) { const o = JSON.parse(s), i = D.txns.findIndex(t => t.id === o.id); if (i >= 0) D.txns[i] = o; } commit(); });
 }
 function budgetWarn(t) {
   if (t.type !== 'exp' || ymOf(t.date) !== curYM()) return '';
@@ -102,7 +131,7 @@ function openTrade(kind, id) {
 
 /* ---------- xuất / nhập ---------- */
 async function shareFile(name, text, type) {
-  const blob = new Blob([text], { type });
+  const blob = text instanceof Blob ? text : new Blob([text], { type });
   try {
     const file = new File([blob], name, { type });
     if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return true; }
@@ -118,13 +147,68 @@ const A = {
   go: d => { const p = {}; if (d.id) p.id = d.id; if (d.ym) p.ym = d.ym; if (d.v === 'plan') S.pm = curYM(); if (d.v === 'budget') S.bm = curYM(); if (d.v === 'prices') initPrices(); if (d.v === 'summary' && d.ym) { D.settings.summarySeen = d.ym; save(); } go(d.v, p); },
   back, tab: d => tab(d.v),
   undo: () => { if (undoFn) { undoFn(); undoFn = null; $$('.toast').forEach(x => x.remove()); } },
-  add: d => { S.F = newTxForm(d.rep ? { rep: d.rep } : {}); go('add'); },
+  add: d => { const x = {}; if (d.rep) x.rep = d.rep; if (d.date) x.date = d.date; S.F = newTxForm(x); go('add'); },
   addPlanTx: d => { const pl = planOf(d.id); S.F = newTxForm({ plan: d.id, cat: pl?.cat || 'c_thethao' }); go('add'); },
   oneTap: d => {
     const x = oneTapList()[+d.i]; if (!x) return;
+    dupGuard([x], () => {
     const t = addTxRecord({ ...x, date: today() });
     commit(`✓ Đã ghi ${catOf(x.cat).icon} ${esc(tplLabel(x))} ${short(x.amt)} · ${walOf(t.wallet).name}${budgetWarn(t)}`, () => { D.txns = D.txns.filter(y => y.id !== t.id); commit(); });
+    });
   },
+  /* ③ ghi thu 1 chạm · ⑩ lương về rồi */
+  incTap: d => {
+    const amt = +d.amt, L = lastSalary();
+    if (d.cat !== 'c_luong' || !amt) { S.F = newTxForm({ type: 'inc', cat: d.cat, wallet: d.cat === 'c_luong' && L ? L.wallet : 'bank' }); go('add'); return; }
+    A.salaryNow();
+  },
+  salaryNow: () => {
+    const L = lastSalary(); if (!L) return;
+    const r = { type: 'inc', amt: L.amt, cat: 'c_luong', wallet: L.wallet, date: today(), note: L.note || '' };
+    dupGuard([r], () => { const t = addTxRecord(r); commit(`💼 Đã ghi lương ${short(t.amt)} · ${walOf(t.wallet).name}`, () => { D.txns = D.txns.filter(y => y.id !== t.id); commit(); }); });
+  },
+  dupNo: () => { S.dupFn = null; closeSheet(); if (['add', 'quick'].includes(cur().v)) back(); toast('Đã bỏ qua, không ghi trùng'); },
+  dupYes: () => { const f = S.dupFn; S.dupFn = null; closeSheet(); f && f(); },
+  /* ⑦ bấm giữ */
+  txMenu: d => txMenu(d.id),
+  lpEdit: d => { closeSheet(); openTx(d.id); },
+  repeatTx: d => {
+    const t = D.txns.find(x => x.id === d.id); if (!t) return; closeSheet();
+    const r = { ...t, date: today(), fixed: '', debt: '' };
+    dupGuard([r], () => { const n = addTxRecord(r); commit(`🔁 Đã ghi lại ${t.type === 'tr' ? '⇄' : catOf(t.cat).icon} ${esc(t.note || catOf(t.cat).name)} ${short(t.amt)} hôm nay${budgetWarn(n)}`, () => { D.txns = D.txns.filter(y => y.id !== n.id); commit(); }); });
+  },
+  trashOne: d => { closeSheet(); const m = trashTx([d.id]); if (!m.length) return; commit('🗑 Đã chuyển vào thùng rác', () => { restoreTx([d.id]); commit(); }); },
+  /* ⑯ chọn nhiều */
+  bulkStart: d => { closeSheet(); const t = D.txns.find(x => x.id === d.id); S.bulk = { ids: d.id ? [d.id] : [] }; if (t) S.m = ymOf(t.date); if (cur().v !== 'txns') tab('txns'); else render(true); },
+  bulkEnd: () => { S.bulk = null; render(true); },
+  bulkTog: d => { const a = S.bulk.ids, i = a.indexOf(d.id); if (i >= 0) a.splice(i, 1); else a.push(d.id); render(true); },
+  bulkAll: () => { const v = S.txVisible || []; S.bulk.ids = S.bulk.ids.length >= v.length ? [] : v.slice(); render(true); },
+  bulkSame: () => { const a = S.bulk.ids, last = D.txns.find(t => t.id === a[a.length - 1]); if (!last) return; const [x, y] = monthRange(S.m); for (const t of txIn(x, y)) if (!t.link && t.type === last.type && t.cat === last.cat && (t.note || '') === (last.note || '') && !a.includes(t.id)) a.push(t.id); render(true); },
+  bulkCat: () => {
+    if (!S.bulk.ids.length) return toast('Chọn ít nhất 1 khoản');
+    const sel = D.txns.filter(t => S.bulk.ids.includes(t.id)), ty = sel.some(t => t.type === 'exp') ? 'exp' : 'inc';
+    pickCat(ty, v => bulkApply(t => { if (t.type !== ty) return false; t.cat = v; }, n => `🗂 Đã đổi ${n} khoản sang ${catOf(v).icon} ${esc(catOf(v).name)}`));
+  },
+  bulkPlan: () => {
+    if (!S.bulk.ids.length) return toast('Chọn ít nhất 1 khoản');
+    const pl = D.plans.filter(planActive);
+    openSheet(`<h3>🎯 Gắn vào dự định</h3><div class="chips" style="justify-content:center"><button class="chip" data-a="bulkPlanSet" data-v="">Không có</button>${pl.map(p => `<button class="chip" data-a="bulkPlanSet" data-v="${p.id}">${p.icon} ${esc(p.name)}</button>`).join('')}</div><div class="xs mut center" style="margin-top:8px">Chỉ áp dụng cho khoản chi</div>`);
+  },
+  bulkPlanSet: d => bulkApply(t => { if (t.type !== 'exp') return false; t.plan = d.v; }, n => d.v ? `🎯 Đã gắn ${n} khoản vào ${esc(planOf(d.v).name)}` : `Đã bỏ dự định ở ${n} khoản`),
+  bulkWal: () => {
+    if (!S.bulk.ids.length) return toast('Chọn ít nhất 1 khoản');
+    openSheet(`<h3>💳 Đổi ví</h3><div class="wbtn">${D.wallets.map(w => `<button data-a="bulkWalSet" data-v="${w.id}">${w.icon} ${w.name}</button>`).join('')}</div>`);
+  },
+  bulkWalSet: d => bulkApply(t => { if (t.type === 'tr' && t.to === d.v) return false; t.wallet = d.v; }, n => `💳 Đã đổi ${n} khoản sang ${walOf(d.v).name}`),
+  bulkDel: () => {
+    const ids = S.bulk.ids.slice(); if (!ids.length) return toast('Chọn ít nhất 1 khoản');
+    const m = trashTx(ids); S.bulk.ids = [];
+    commit(`🗑 Đã chuyển ${m.length} khoản vào thùng rác`, () => { restoreTx(m.map(t => t.id)); commit(); });
+  },
+  /* ⑭ thùng rác */
+  trashRestore: d => { restoreTx([d.id]); commit('↺ Đã lấy lại'); },
+  trashRestoreAll: () => { const n = restoreTx(D.trash.map(x => x.t.id)); commit('↺ Đã lấy lại ' + n + ' khoản'); },
+  trashEmpty: () => { if (!confirm(`Xoá hẳn ${D.trash.length} khoản trong thùng rác?\nKhông thể lấy lại.`)) return; D.trash = []; commit('Đã dọn thùng rác'); },
   editTx: d => openTx(d.id),
   editTrade: d => openTrade(d.kind, d.id),
   shiftM: d => { const m = addMonths(S.m, +d.k); if (m <= curYM()) { S.m = m; render(); } },
@@ -136,6 +220,7 @@ const A = {
   stType: d => { S.st.type = d.v; render(true); },
   search: d => { S.sr = { q: d.q || '', per: d.a2 ? 'custom' : 'month', a: d.a2, b: d.b2 }; go('search'); setTimeout(() => { if (!d.q) $('#srq')?.focus(); }, 60); },
   srPer: d => { S.sr.per = d.v; render(true); },
+  srAmtClr: () => { S.sr.min = S.sr.max = 0; render(true); },
   goDebts: d => { S.debtTab = d.v; go('debts'); },
   walTx: d => { S.txF = { type: 'all', q: '', cat: '', wallet: d.id }; S.m = curYM(); tab('txns'); },
   wTransfer: () => { S.F = newTxForm({ type: 'tr', wallet: 'bank', to: 'cash' }); go('add'); },
@@ -170,32 +255,35 @@ const A = {
     let t;
     if (F.mode === 'edit') {
       t = D.txns.find(x => x.id === F.id);
-      Object.assign(t, { type: F.type, amt: F.amt, cat: F.type === 'tr' ? '' : F.cat, wallet: F.wallet, to: F.type === 'tr' ? F.to : '', date: F.date, note: (F.note || '').trim(), plan: F.type === 'exp' ? F.plan : '', person: F.type === 'tr' ? '' : (F.person || '').trim() });
+      Object.assign(t, { type: F.type, amt: F.amt, cat: F.type === 'tr' ? '' : F.cat, wallet: F.wallet, to: F.type === 'tr' ? F.to : '', date: F.date, note: fullNote(F), plan: F.type === 'exp' ? F.plan : '', person: F.type === 'tr' ? '' : (F.person || '').trim() });
       learnTx(t);
     } else if (F.rep !== 'none') {
-      const r = { id: uid(), type: F.type, amt: F.amt, cat: F.cat, wallet: F.wallet, to: F.to, note: F.note, plan: F.plan, person: F.person, freq: F.rep, next: F.date, day: +F.date.slice(8), active: true };
+      const r = { id: uid(), type: F.type, amt: F.amt, cat: F.cat, wallet: F.wallet, to: F.to, note: fullNote(F), plan: F.plan, person: F.person, freq: F.rep, next: F.date, day: +F.date.slice(8), active: true };
       D.recur.push(r); const n = processRecur();
       back(); commit(`🔁 Đã tạo khoản ${F.rep === 'w' ? 'hàng tuần' : 'hàng tháng'}${n ? ' · ghi ' + n + ' lần' : ' · bắt đầu ' + dm(F.date)}`);
       return;
-    } else t = addTxRecord(F);
-    const msg = (F.mode === 'edit' ? '✓ Đã sửa' : '✓ Đã lưu') + budgetWarn(t);
+    } else {
+      const r = { ...F, note: fullNote(F) };
+      return dupGuard([r], () => { const t2 = addTxRecord(r); back(); commit('✓ Đã lưu' + budgetWarn(t2)); });
+    }
+    const msg = '✓ Đã sửa' + budgetWarn(t);
     back(); commit(msg);
   },
   delTx: () => {
     const F = S.F, t = D.txns.find(x => x.id === F.id); if (!t) return;
-    D.txns = D.txns.filter(x => x.id !== F.id);
-    back(); commit('🗑 Đã xoá', () => { D.txns.push(t); commit(); });
+    trashTx([F.id]);
+    back(); commit('🗑 Đã chuyển vào thùng rác', () => { restoreTx([F.id]); commit(); });
   },
   /* nhập nhanh */
   qCat: d => { const r = S.Q[+d.i]; pickCat(r.type, v => { r.cat = v; r.changed = true; render(true); }, r.cat); },
   qWal: d => { const r = S.Q[+d.i]; r.wallet = r.wallet === 'cash' ? 'bank' : 'cash'; render(true); },
   qType: d => { const r = S.Q[+d.i]; r.type = r.type === 'exp' ? 'inc' : 'exp'; r.cat = guessCat(normWords(r.note), r.type) || (r.type === 'inc' ? 'c_khacthu' : 'c_khac'); render(true); },
   qDel: d => { S.Q.splice(+d.i, 1); render(true); },
-  qSave: () => {
+  qSave: () => dupGuard(S.Q, () => {
     const ids = S.Q.map(r => addTxRecord(r).id);
     const last = D.txns.find(t => t.id === ids[ids.length - 1]);
     back(); commit(`✓ Đã lưu ${ids.length} khoản${last ? budgetWarn(last) : ''}`, () => { D.txns = D.txns.filter(t => !ids.includes(t.id)); commit(); });
-  },
+  }),
   /* dự định */
   planNew: () => { S.F = { name: '', icon: '🏓', kind: 'monthly', budget: 0, start: today(), end: '', cat: 'c_thethao' }; go('planForm'); },
   planEdit: d => { const p = planOf(d.id); S.F = { ...p, budget: planBudget(p) }; go('planForm'); },
@@ -321,6 +409,15 @@ const A = {
   calSel: d => { S.calSel = d.d; render(true); },
   sumDetail: d => { S.st = { per: 'month', ref: d.ym + '-01', type: 'exp' }; tab('stats'); },
   sumClose: () => { back(); },
+  verOk: () => closeSheet(),
+  verBackup: async () => { const raw = localStorage.getItem(KEY + '_truoc_cap_nhat'); if (!raw) return A.exportJSON(); const ok = await shareFile('pmoney-truoc-cap-nhat-' + today() + '.json', raw, 'application/json'); if (ok) { D.settings.lastBackup = today(); save(); closeSheet(); toast('💾 Đã tạo file sao lưu'); } },
+  sumGoal: d => { const g = D.goals.find(x => x.id === d.id); if (!g) return; g.saved += +d.v; (D.settings.goalAsk = D.settings.goalAsk || {})[d.ym] = 'done'; commit(`🐷 Đã góp ${short(+d.v)} vào ${esc(g.name)} · ${pct0(pct(g.saved, g.target))}`, () => { g.saved -= +d.v; delete D.settings.goalAsk[d.ym]; commit(); }); },
+  sumGoalLater: d => { (D.settings.goalAsk = D.settings.goalAsk || {})[d.ym] = 'later'; commit(); },
+  sumImg: d => {
+    const cv = summaryImage(d.ym, d.y), name = 'P-MONEY-tong-ket-' + (d.y || d.ym) + '.png';
+    toast('📷 Đang tạo ảnh…');
+    cv.toBlob(async b => { if (!b) return toast('⚠️ Không tạo được ảnh'); const ok = await shareFile(name, b, 'image/png'); if (ok) toast('✓ Đã tạo ảnh · chọn "Lưu hình ảnh" để cất vào Ảnh'); }, 'image/png');
+  },
   /* cài đặt */
   setupAgain: () => { S.setupStep = 1; S.F = {}; go('setup'); },
   wipe: () => { if (!confirm('Xoá TOÀN BỘ dữ liệu? Không thể khôi phục nếu chưa sao lưu.')) return; if (!confirm('Chắc chắn xoá hết?')) return; D = defaults(); save(); S.setupStep = 0; S.F = {}; S.stack = [{ v: 'setup', p: {} }]; render(); },
@@ -470,7 +567,18 @@ const CHG = {
 };
 
 /* ---------- gắn sự kiện ---------- */
+/* ⑦ bấm giữ ~0,5 giây trên một giao dịch */
+let lpT = 0, lpXY = null, lpFired = 0;
+document.addEventListener('pointerdown', e => {
+  const el = e.target.closest('.tx[data-a="editTx"]'); if (!el || S.bulk) return;
+  lpXY = [e.clientX, e.clientY]; clearTimeout(lpT);
+  lpT = setTimeout(() => { lpFired = Date.now(); if (navigator.vibrate) navigator.vibrate(15); txMenu(el.dataset.id); }, 500);
+});
+document.addEventListener('pointermove', e => { if (lpXY && Math.hypot(e.clientX - lpXY[0], e.clientY - lpXY[1]) > 10) { clearTimeout(lpT); lpXY = null; } });
+['pointerup', 'pointercancel', 'scroll'].forEach(n => document.addEventListener(n, () => { clearTimeout(lpT); lpXY = null; }, true));
+document.addEventListener('contextmenu', e => { if (e.target.closest('.tx[data-a="editTx"]')) e.preventDefault(); });
 document.addEventListener('click', e => {
+  if (lpFired && Date.now() - lpFired < 700) { lpFired = 0; e.preventDefault(); e.stopPropagation(); return; }
   const el = e.target.closest('[data-a]');
   if (!el) { if (e.target.id === 'ov') closeSheet(); return; }
   const a = el.dataset.a;
@@ -491,11 +599,14 @@ document.addEventListener('submit', e => {
   if (f === 'quick') {
     const inp = $('#qin'), txt = inp.value.trim();
     if (!txt) { inp.focus(); toast('🎤 Bấm micro trên bàn phím iPhone rồi nói'); return; }
-    const items = parseText(txt);
+    const sq = parseSearchQuery(txt);
+    /* có từ chỉ thời gian mà không còn số tiền ("pickleball tuần này", "cà phê 3 tháng") thì là tra cứu */
+    const amtF = sq.min || sq.max;
+    const items = (sq.per || amtF) && !/\d/.test(sq.q) ? [] : parseText(txt);
     if (items.length) { S.Q = items; S.qText = txt; go('quick'); }
-    else { S.sr = { q: txt, per: 'month' }; go('search'); }
+    else { S.sr = { q: amtF ? sq.q : sq.q || txt, per: sq.per || 'month', min: sq.min, max: sq.max }; go('search'); }
   }
-  if (f === 'srch') { S.sr.q = $('#srq').value.trim(); render(true); $('#srq').blur(); }
+  if (f === 'srch') { const sq = parseSearchQuery($('#srq').value.trim()); S.sr.q = sq.q; if (sq.per) S.sr.per = sq.per; if (sq.min || sq.max) { S.sr.min = sq.min; S.sr.max = sq.max; } render(true); $('#srq').blur(); }
 });
 
 /* ---------- khởi động ---------- */
@@ -512,7 +623,20 @@ function init() {
     D.settings.lastSummary = prev; D.settings.summarySeen = prev; save();
     setTimeout(() => go('summary', { ym: prev }), 300);
   }
+  const py = String(+today().slice(0, 4) - 1);
+  if (today().slice(5, 7) === '01' && D.settings.lastYearSum !== py && D.txns.some(t => t.date.startsWith(py))) {
+    D.settings.lastYearSum = py; save();
+    setTimeout(() => go('yearSum', { id: py }), 450);
+  }
+  if (D.settings.newVersionFrom) { delete D.settings.newVersionFrom; save(); setTimeout(newVersionSheet, 600); }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
+}
+/* ⑮ có bản mới: app đã tự giữ 1 bản sao dữ liệu trước khi cập nhật */
+function newVersionSheet() {
+  const old = localStorage.getItem(KEY + '_truoc_cap_nhat');
+  openSheet(`<div class="center" style="font-size:44px">✨</div><h3>P MONEY có bản mới ${APP_VERSION}</h3><div class="sec" style="margin-top:4px">Có gì mới</div><div class="card list">${WHATS_NEW.map(x => `<div class="tx" style="padding:8px 4px"><span class="inc b">✓</span><div class="t"><b style="font-weight:600">${esc(x)}</b></div></div>`).join('')}</div>
+   <div class="alert g"><span class="ai">🛟</span><span><b>Dữ liệu của bạn vẫn còn nguyên</b>App đã tự giữ 1 bản sao trước khi cập nhật. Muốn chắc hơn, lưu thêm 1 file sao lưu.</span></div>
+   ${old ? `<button class="btn ghost" data-a="verBackup">💾 Lưu file sao lưu bản trước cập nhật</button>` : `<button class="btn ghost" data-a="exportJSON">💾 Lưu file sao lưu</button>`}<button class="btn" data-a="verOk">✓ Dùng bản mới luôn</button>`);
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && D) { const n = processRecur(); if (n) { save(); render(true); toast(`🔁 Đã tự ghi ${n} khoản định kỳ`); } }

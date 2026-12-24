@@ -41,6 +41,7 @@ V.add = () => {
     h += `<div class="lbl">🗂 ${ty === 'exp' ? 'Danh mục' : 'Nguồn thu'}</div><div class="catg">${show.map(c => `<button class="cat ${F.cat === c.id ? 'on' : ''}" data-a="fCat" data-v="${c.id}"><div>${c.icon}</div>${esc(c.name)}</button>`).join('')}${!F.allCats && cs.length > 7 ? `<button class="cat" data-a="fAll"><div>⋯</div>Tất cả</button>` : ''}</div>`;
     h += `<div class="lbl">💳 ${ty === 'exp' ? 'Trả bằng' : 'Vào ví'}</div><div class="wbtn">${D.wallets.map(w => `<button class="${F.wallet === w.id ? 'on' : ''}" data-a="fSet" data-f="wallet" data-v="${w.id}">${w.icon} ${w.name}</button>`).join('')}</div>`;
     h += `<div class="lbl">📅 Ngày</div>${dateChips('date')}`;
+    if (ty === 'exp' && F.cat === 'c_an') h += `<div class="lbl">🍽 Bữa</div><div class="chips">${MEALS.map(([m, e]) => `<button class="chip ${F.meal === m ? 'on' : ''}" data-a="fTog" data-f="meal" data-v="${m}">${e} ${m}</button>`).join('')}</div>`;
     const notes = topKeys(D.learn.notes[F.cat], 7);
     if (F.note && !notes.includes(F.note)) notes.unshift(F.note);
     h += `<div class="lbl">📝 ${ty === 'exp' ? 'Ghi chú' : 'Lý do'} <span>${F.cat ? '(gợi ý cho ' + esc(catOf(F.cat).name) + ')' : ''}</span></div><div class="chips">${notes.map(n => `<button class="chip ${F.note === n ? 'on' : ''}" data-a="fTog" data-f="note" data-v="${esc(n)}">${esc(n)}</button>`).join('')}<button class="chip ghost" data-a="fEdit" data-f="noteEdit">✎ ${notes.length ? 'Khác' : 'Ghi chú'}</button></div>`;
@@ -78,23 +79,58 @@ V.quick = () => {
 };
 
 /* ---------- ⑮⑯ TRA CỨU ---------- */
-const SR_PER = [['week', 'Tuần này'], ['month', 'Tháng này'], ['3m', '3 tháng'], ['year', 'Năm nay'], ['all', 'Tất cả']];
+const SR_PER = [['today', 'Hôm nay'], ['yesterday', 'Hôm qua'], ['week', 'Tuần này'], ['lastweek', 'Tuần trước'], ['month', 'Tháng này'], ['lastmonth', 'Tháng trước'], ['3m', '3 tháng'], ['year', 'Năm nay'], ['lastyear', 'Năm ngoái'], ['all', 'Tất cả']];
 function srRange(per) {
-  const t = today();
-  if (per === 'week') return [weekStart(t), t];
+  const t = today(), ws = weekStart(t), y = +t.slice(0, 4);
+  if (per === 'today') return [t, t];
+  if (per === 'yesterday') return [addDays(t, -1), addDays(t, -1)];
+  if (per === 'week') return [ws, t];
+  if (per === 'lastweek') return [addDays(ws, -7), addDays(ws, -1)];
   if (per === 'month') return [curYM() + '-01', t];
+  if (per === 'lastmonth') return monthRange(addMonths(curYM(), -1));
   if (per === '3m') return [addMonths(curYM(), -2) + '-01', t];
-  if (per === 'year') return [t.slice(0, 4) + '-01-01', t];
+  if (per === 'year') return [y + '-01-01', t];
+  if (per === 'lastyear') return [(y - 1) + '-01-01', (y - 1) + '-12-31'];
   if (per === 'custom') return [S.sr.a, S.sr.b];
   return ['0000-01-01', t];
 }
+const srKind = per => ['today', 'yesterday'].includes(per) ? 'day' : ['week', 'lastweek'].includes(per) ? 'week' : ['month', 'lastmonth'].includes(per) ? 'month' : per;
+/* hiểu thời gian gõ trong ô tìm: "pickleball tuần này", "ăn sáng tháng trước", "cà phê hôm nay" */
+const SR_WORDS = [['hom nay', 'today'], ['hom qua', 'yesterday'], ['tuan nay', 'week'], ['tuan truoc', 'lastweek'], ['tuan roi', 'lastweek'], ['thang nay', 'month'], ['thang truoc', 'lastmonth'], ['thang roi', 'lastmonth'], ['3 thang', '3m'], ['ba thang', '3m'], ['nam nay', 'year'], ['nam ngoai', 'lastyear'], ['nam truoc', 'lastyear'], ['nam roi', 'lastyear'], ['tat ca', 'all']];
+const SR_FILLER = ['toi', 'minh', 'da', 'choi', 'bao nhieu', 'het', 'trong', 'cua', 'la', 'vay', 'tong', 'tien', 'xem', 'tim'];
+function parseSearchQuery(q) {
+  const orig = String(q || ''), n = norm(orig), mask = new Array(orig.length).fill(false);
+  let per = null;
+  for (const [k, v] of SR_WORDS) { const i = findWord(n, k); if (i >= 0) { per = per || v; for (let j = i; j < i + k.length; j++) mask[j] = true; } }
+  /* ⑥ số tiền: "trên 500k", "dưới 50k", "từ 1tr đến 3tr" */
+  let min = 0, max = 0;
+  const amtAt = st => { const r = parseAmount(n.slice(st)); return r && /^\s*$/.test(n.slice(st, st + r.i)) ? { amt: r.amt, end: st + r.i + r.len } : null; };
+  const cut = (i, j) => { for (let k = i; k < j; k++) mask[k] = true; };
+  for (let i = findWord(n, 'tu'); i >= 0; i = findWord(n, 'tu', i + 1)) {
+    const x = amtAt(i + 2); if (!x) continue;
+    const m = /^\s*(?:den|toi|-)\s*/.exec(n.slice(x.end)); if (!m) continue;
+    const y = amtAt(x.end + m[0].length); if (!y) continue;
+    min = Math.min(x.amt, y.amt); max = Math.max(x.amt, y.amt); cut(i, y.end); break;
+  }
+  if (!min && !max) for (const [ws, k] of [[['lon hon', 'nhieu hon', 'tren', 'hon', 'tu'], 'min'], [['nho hon', 'it hon', 'duoi'], 'max']]) for (const w of ws) {
+    const i = findWord(n, w); if (i < 0) continue; const x = amtAt(i + w.length); if (!x) continue;
+    if (k === 'min') min = x.amt; else max = x.amt; cut(i, x.end); break;
+  }
+  let rest = [...orig].map((c, i) => mask[i] ? ' ' : c).join('').replace(/[?.,!]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (per) { let w = rest.split(' '); for (const f of SR_FILLER) { const fw = f.split(' '); for (let i = 0; i + fw.length <= w.length; i++) if (fw.every((x, j) => norm(w[i + j]) === x)) { w.splice(i, fw.length); i--; } } rest = w.join(' ').trim(); }
+  if ((min || max) && !per) { let w = rest.split(' '); w = w.filter(x => !['khoan', 'cac', 'nhung', 'chi', 'tien'].includes(norm(x))); rest = w.join(' ').trim(); }
+  return { q: rest, per, min, max };
+}
+const srAmtOK = t => (!S.sr.min || t.amt >= S.sr.min) && (!S.sr.max || t.amt <= S.sr.max);
+const srAmtLabel = () => S.sr.min && S.sr.max ? 'Từ ' + short(S.sr.min) + ' đến ' + short(S.sr.max) : S.sr.min ? 'Trên ' + short(S.sr.min) : 'Dưới ' + short(S.sr.max);
 function searchTx(q, a, b) {
-  const n = normWords(q);
+  const n = normWords(q), amtF = S.sr && (S.sr.min || S.sr.max);
+  if (!n) { const list = D.txns.filter(t => t.date >= a && t.date <= b && t.type !== 'tr' && (!amtF || srAmtOK(t))); return { list, cats: [], plans: [], hit: { cat: 0, plan: 0, note: 0, person: 0 } }; }
   const cats = D.cats.filter(c => normWords(c.name).includes(n)).map(c => c.id);
   const plans = D.plans.filter(p => normWords(p.name).includes(n)).map(p => p.id);
   const hit = { cat: 0, plan: 0, note: 0, person: 0 };
   const list = D.txns.filter(t => {
-    if (t.date < a || t.date > b || t.type === 'tr') return false;
+    if (t.date < a || t.date > b || t.type === 'tr' || (amtF && !srAmtOK(t))) return false;
     let m = false;
     if (cats.includes(t.cat)) { hit.cat++; m = true; }
     if (t.plan && plans.includes(t.plan)) { hit.plan++; m = true; }
@@ -109,7 +145,9 @@ V.search = () => {
   let h = `<form class="quick" data-sub="srch"><span>🔍</span><input id="srq" type="search" value="${esc(q)}" placeholder="pickleball, ăn uống, anh A…" autocomplete="off" enterkeyhint="search"></form>`;
   if (S.sr.per === 'custom') h += `<div class="chips mb"><button class="chip on" data-a="srPer" data-v="month">${dmy(S.sr.a)} – ${dmy(S.sr.b)} ✕</button></div>`;
   else h += `<div class="chips nowrap mb">${chips(SR_PER.map(([v, l]) => ({ v, l })), 'srPer', S.sr.per)}</div>`;
-  if (!normWords(q)) {
+  const amtF = S.sr.min || S.sr.max;
+  if (amtF) h += `<div class="chips mb"><button class="chip on" data-a="srAmtClr">💲 ${srAmtLabel()} ✕</button></div>`;
+  if (!normWords(q) && !amtF) {
     const cs = usageOrder('exp').slice(0, 6), ps = topKeys(D.learn.persons, 6), pl = D.plans.filter(planActive);
     h += `<div class="sec">💡 Gợi ý tra cứu nhanh</div><div class="card hint">
      <div class="hrow"><div class="hl">🗂 Mục</div><div class="chips">${cs.map(c => `<button class="chip" data-a="search" data-q="${esc(c.name)}">${c.icon} ${esc(c.name)}</button>`).join('')}</div></div>
@@ -121,17 +159,18 @@ V.search = () => {
   const r = searchTx(q, a, b);
   const ex = r.list.filter(t => t.type === 'exp'), ic = r.list.filter(t => t.type === 'inc');
   const isInc = !ex.length && ic.length, use = isInc ? ic : ex, tot = sum(use, t => t.amt);
-  const icon = r.plans.length ? planOf(r.plans[0]).icon : r.cats.length ? catOf(r.cats[0]).icon : r.hit.person ? '👤' : '🔍';
+  const icon = !normWords(q) ? '💲' : r.plans.length ? planOf(r.plans[0]).icon : r.cats.length ? catOf(r.cats[0]).icon : r.hit.person ? '👤' : '🔍';
   const perL = S.sr.per === 'custom' ? dmy(a) + ' – ' + dmy(b) : SR_PER.find(x => x[0] === S.sr.per)[1];
-  if (!r.list.length) { h += empty('🔍', `Không tìm thấy "${esc(q)}" trong ${perL.toLowerCase()}`); return { top: topSm('Tra cứu'), html: h, tab: false }; }
-  h += `<div class="card hero ${isInc ? 'green' : r.hit.person && !r.cats.length && !r.plans.length ? 'blue' : ''}"><div class="xs">${icon} ${esc(cap1(q))} · ${perL}</div><div class="big">${vnd(tot)}</div><div class="xs">${isInc ? 'đã nhận' : 'đã chi'} ${use.length} lần · TB ${short(tot / use.length)}/lần${ex.length && ic.length ? ' · thu ' + short(sum(ic, t => t.amt)) : ''}</div></div>`;
+  const qL = [normWords(q) && esc(cap1(q)), amtF && srAmtLabel().toLowerCase()].filter(Boolean).join(' · ');
+  if (!r.list.length) { h += empty('🔍', `Không tìm thấy "${qL}" trong ${perL.toLowerCase()}`); return { top: topSm('Tra cứu'), html: h, tab: false }; }
+  h += `<div class="card hero ${isInc ? 'green' : r.hit.person && !r.cats.length && !r.plans.length ? 'blue' : ''}"><div class="xs">${icon} ${cap1(qL)} · ${perL}</div><div class="big">${vnd(tot)}</div><div class="xs">${isInc ? 'đã nhận' : 'đã chi'} ${use.length} lần · TB ${short(tot / use.length)}/lần${ex.length && ic.length ? ' · thu ' + short(sum(ic, t => t.amt)) : ''}</div></div>`;
   // tiles
   const tl = [];
   if (!isInc) {
     let bud = 0, bl = '';
-    if (S.sr.per === 'month') {
-      const B = budgetFor(curYM());
-      if (r.plans.length === 1 && planBudget(planOf(r.plans[0]))) { bud = planBudget(planOf(r.plans[0])); bl = 'Ngân sách dự định'; }
+    if (srKind(S.sr.per) === 'month') {
+      const bym = ymOf(a), B = budgetFor(bym);
+      if (r.plans.length === 1 && planBudget(planOf(r.plans[0]), bym)) { bud = planBudget(planOf(r.plans[0]), bym); bl = 'Ngân sách dự định'; }
       else if (r.cats.length === 1 && B.cats[r.cats[0]]) { bud = B.cats[r.cats[0]]; bl = 'Ngân sách danh mục'; }
       else if (B.total) { bud = B.total; bl = 'Ngân sách tháng'; }
     }
@@ -139,13 +178,15 @@ V.search = () => {
     const allExp = sum(D.txns.filter(t => t.type === 'exp' && t.date >= a && t.date <= b), t => t.amt);
     tl.push({ icon: '🥧', label: 'Tổng chi kỳ này', val: pctS(pct(tot, allExp)), sub: 'của ' + short(allExp), tone: 'blue' });
   }
-  if (S.sr.per === 'month' || S.sr.per === 'week') {
+  const kd = srKind(S.sr.per);
+  if (kd === 'month' || kd === 'week' || kd === 'day') {
     const len = daysBetween(a, b);
-    const pa = S.sr.per === 'month' ? addMonths(curYM(), -1) + '-01' : addDays(a, -7);
-    const pb = addDays(pa, len);
+    const pym = addMonths(ymOf(a), -1);
+    const pa = kd === 'month' ? pym + '-01' : addDays(a, kd === 'week' ? -7 : -1);
+    const pb = kd === 'month' ? (addDays(pa, len) < monthRange(pym)[1] ? addDays(pa, len) : monthRange(pym)[1]) : addDays(b, kd === 'week' ? -7 : -1);
     const pr = searchTx(q, pa, pb).list.filter(t => t.type === (isInc ? 'inc' : 'exp'));
     const pt = sum(pr, t => t.amt);
-    tl.push({ icon: '📈', label: S.sr.per === 'month' ? 'So với ' + mShort(addMonths(curYM(), -1)) : 'So tuần trước', val: pt ? (tot >= pt ? '▲ ' : '▼ ') + pct0(Math.abs(pct(tot - pt, pt))) : 'mới', cls: pt ? (tot > pt) !== !!isInc ? 'exp' : 'inc' : '', sub: 'cùng kỳ ' + short(pt), tone: 'red' });
+    tl.push({ icon: '📈', label: kd === 'month' ? 'So với ' + mShort(pym) : kd === 'week' ? 'So tuần trước đó' : 'So ngày trước đó', val: pt ? (tot >= pt ? '▲ ' : '▼ ') + pct0(Math.abs(pct(tot - pt, pt))) : 'mới', cls: pt ? (tot > pt) !== !!isInc ? 'exp' : 'inc' : '', sub: 'cùng kỳ ' + short(pt), tone: 'red' });
   }
   if (tl.length < 3) { const days = Math.max(1, daysBetween(a < r.list[r.list.length - 1]?.date ? sortTx(r.list).slice(-1)[0].date : a, b) + 1); tl.push({ icon: '📆', label: 'Trung bình', val: short(tot / Math.max(1, days / 30.4)), sub: '/tháng', tone: 'green' }); }
   h += tiles(tl.slice(0, 3));
@@ -160,8 +201,9 @@ V.search = () => {
   const brk = Object.entries(by).map(([k, v]) => ({ label: k, v: sum(v, t => t.amt) })).sort((x, y) => y.v - x.v).slice(0, 5);
   if (brk.length > 1) h += `<div class="sec">🧩 Chi tiết</div><div class="card">${rankBars(brk, { amtCls: isInc ? 'inc' : 'exp' })}</div>`;
   const src = [r.hit.cat && '🗂 Danh mục · ' + r.hit.cat, r.hit.plan && '🎯 Dự định · ' + r.hit.plan, r.hit.note && '📝 Ghi chú · ' + r.hit.note, r.hit.person && '👤 Người · ' + r.hit.person].filter(Boolean);
-  h += `<div class="sec">Tìm thấy trong</div><div class="chips mb">${src.map(s => `<span class="chip">${s}</span>`).join('')}</div>`;
-  h += groupedList(sortTx(r.list));
+  if (src.length) h += `<div class="sec">Tìm thấy trong</div><div class="chips mb">${src.map(s => `<span class="chip">${s}</span>`).join('')}</div>`;
+  if (amtF) h += `<div class="sec">💲 Từ lớn đến nhỏ</div><div class="card txc">${r.list.slice().sort((x, y) => y.amt - x.amt).map(t => txRow(t).replace('<small>', '<small>' + dm(t.date) + ' · ')).join('')}</div>`;
+  else h += groupedList(sortTx(r.list));
   return { top: topSm('Tra cứu'), html: h, tab: false };
 };
 

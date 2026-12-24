@@ -306,3 +306,18 @@ svg text{font-family:inherit}
 .fx .need{background:#fcf3d8;color:#886421;outline-color:#d9bf6a}
 .tag{background:#e6f1f9;color:#386b91}
 .top{background:var(--bg)}
+
+/* Phần B */
+.one.inc3{grid-template-columns:repeat(3,1fr)}
+.one .incb{background:var(--inc-soft);border-color:#c6e6d2}
+.tx{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.ck{width:22px;height:22px;border-radius:50%;border:2px solid #a8c3a0;flex:none;display:grid;place-items:center;font-size:13px;color:#fff}
+.ck.on{background:#527a58;border-color:#527a58}
+.bulkbar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid #dfe9dc;padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-width:520px;margin:0 auto}
+.bulkbar button{background:#e8f1e3;border-radius:12px;padding:8px 2px;font-size:12px;text-align:center;color:#304d39;font-weight:700}
+.bulkbar button div{font-size:20px}
+.bulkbar .dz{background:var(--exp-soft);color:var(--exp)}
+.tx.pick{background:#e8f1e3;border-radius:10px}
+.cal .c{position:relative}
+.cal .mk{position:absolute;top:2px;right:3px;font-size:9px;line-height:1}
+.cal .c.due{outline:2px dashed var(--exp);outline-offset:-2px}
